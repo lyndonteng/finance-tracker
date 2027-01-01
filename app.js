@@ -7,7 +7,7 @@ $('signin').onclick=async()=>{try{const {data,error}=await db.auth.signInWithPas
 $('forgot').onclick=()=>{$('resetEmail').value=$('email').value;screen('request');msg('')};$('back').onclick=()=>{screen('login');msg('')};
 $('sendReset').onclick=async()=>{try{const email=$('resetEmail').value.trim();if(!email)throw Error('Enter your email address.');const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;msg('If eligible, a reset email was requested. Check inbox and spam; avoid repeated requests.')}catch(e){msg('Reset request failed: '+e.message)}};
 $('setPassword').onclick=async()=>{try{const p=$('newPassword').value;if(p.length<12)throw Error('Use at least 12 characters.');if(p!==$('confirmPassword').value)throw Error('Passwords do not match.');const {data:{session}}=await db.auth.getSession();if(!session)throw Error('Recovery session missing or expired.');const {error}=await db.auth.updateUser({password:p});if(error)throw error;recovery=false;$('newPassword').value='';$('confirmPassword').value='';await db.auth.signOut();history.replaceState(null,'',location.pathname);screen('login');msg('Password updated. Sign in with your new password.')}catch(e){msg('Could not update password: '+e.message)}};
-async function ready(u){user=u;const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);if(me)throw me;if(m?.length!==1)throw Error('Expected exactly one household membership.');household=m[0].household_id;const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');if(ce)throw ce;categories=c||[];show('login',false);show('request',false);show('newpass',false);show('app',true);show('history',true);show('recurring',true);$('identity').textContent=u.email;renderCategories();await refresh();await loadRate();renderRecurringCategories();await loadRecurring();msg('Signed in. Choose a date, currency and amount.')}
+async function ready(u){user=u;const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);if(me)throw me;if(m?.length!==1)throw Error('Expected exactly one household membership.');household=m[0].household_id;const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');if(ce)throw ce;categories=c||[];show('login',false);show('request',false);show('newpass',false);show('app',true);show('history',true);show('recurring',true);show('pending',true);$('identity').textContent=u.email;renderCategories();await refresh();await loadRate();renderRecurringCategories();await loadRecurring();await loadPending();msg('Signed in. Choose a date, currency and amount.')}
 function renderCategories(){const c=categories.filter(x=>x.type===$('type').value);$('category').replaceChildren(...c.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.name;return o}))}$('type').onchange=renderCategories;
 const money=n=>Number(n).toLocaleString('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2});
 function updatePreview(){
@@ -43,7 +43,7 @@ $('rate').oninput=()=>{fetchSequence++;const r=Number($('rate').value);if(!$('ra
 $('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const joint=$('spender').value==='joint';const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:user.id,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
 async function refresh(){const {data,error}=await db.from('transactions').select('date,type,amount,currency,amount_sgd,exchange_rate,rate_date,category_id,spender_type,description').eq('household_id',household).order('date',{ascending:false}).limit(100);if(error)throw error;records=data||[];$('items').replaceChildren(...records.map(r=>{const a=document.createElement('article');a.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${r.spender_type} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})`;return a}))}
 $('export').onclick=()=>{const cols=['date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','description'];const csv=[cols.join(','),...records.map(r=>cols.map(k=>'"'+String(r[k]??'').replaceAll('"','""')+'"').join(','))].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='household-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
-$('signout').onclick=async()=>{await db.auth.signOut();show('app',false);show('history',false);show('recurring',false);screen('login');msg('Signed out.')};if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+$('signout').onclick=async()=>{await db.auth.signOut();show('app',false);show('history',false);show('recurring',false);show('pending',false);screen('login');msg('Signed out.')};if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // Recurring schedule creation and read-only review. Confirmation requires audited server-side function.
 function renderRecurringCategories(){const options=categories.filter(c=>c.type===$('rType').value).map(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;return o});$('rCategory').replaceChildren(...options)}
@@ -51,3 +51,59 @@ $('rType').onchange=renderRecurringCategories;
 $('rStart').value=today();
 $('rSave').onclick=async()=>{try{if(!db||!household)throw Error('Sign in first.');const amount=Number($('rAmount').value),start=$('rStart').value,end=$('rEnd').value;if(!(amount>0)||!start||!$('rCategory').value||end&&end<start)throw Error('Check amount, category and dates.');const row={household_id:household,created_by:user.id,type:$('rType').value,amount,category_id:$('rCategory').value,currency:$('rCurrency').value,frequency:$('rFrequency').value,start_date:start,next_run_date:start,end_date:end||null};const {error}=await db.from('recurring_transactions').insert(row);if(error)throw error;$('rStatus').textContent='Recurring schedule created. No transaction was posted.';await loadRecurring()}catch(e){$('rStatus').textContent='Could not create schedule: '+e.message}};
 async function loadRecurring(){const {data,error}=await db.from('recurring_transactions').select('id,type,amount,currency,frequency,start_date,end_date,category_id').eq('household_id',household).order('start_date',{ascending:true}).limit(100);if(error){$('rStatus').textContent='Could not load schedules: '+error.message;return}const list=(data||[]).map(r=>{const el=document.createElement('article');const cat=categories.find(c=>c.id===r.category_id)?.name||'Category';el.textContent=`${cat} · ${r.type} · ${r.currency||'SGD'} ${money(r.amount)} · ${r.frequency} · starts ${r.start_date}${r.end_date?' · ends '+r.end_date:''}`;return el});$('rList').replaceChildren(...list);if(!list.length)$('rList').textContent='No recurring schedules yet.'}
+
+// Due-payment review. Server-side RPC performs membership and status checks atomically.
+$('reloadPending').onclick=loadPending;
+async function loadPending(){
+ if(!db||!household)return;
+ $('pendingStatus').textContent='Checking for due payments…';
+ try{
+  const {error:genError}=await db.rpc('ledger_generate_due');if(genError)throw genError;
+  const {data:rules,error:ruleError}=await db.from('recurring_transactions').select('id,household_id,type,amount,currency,frequency,category_id,description').eq('household_id',household);
+  if(ruleError)throw ruleError;
+  const byId=new Map((rules||[]).map(r=>[r.id,r]));
+  const {data:items,error:itemError}=await db.from('recurring_occurrences').select('id,recurring_transaction_id,scheduled_date,status').eq('status','pending').lte('scheduled_date',today()).order('scheduled_date',{ascending:true}).limit(100);
+  if(itemError)throw itemError;
+  const due=(items||[]).filter(o=>byId.has(o.recurring_transaction_id));
+  const host=$('pendingList');host.replaceChildren();
+  for(const occurrence of due){
+   const rule=byId.get(occurrence.recurring_transaction_id);
+   const card=document.createElement('article');
+   const title=document.createElement('strong');title.textContent=categories.find(c=>c.id===rule.category_id)?.name||rule.description||'Recurring payment';card.append(title);
+   const info=document.createElement('p');info.textContent=`${rule.type} · ${rule.currency} ${money(rule.amount)} · Due ${occurrence.scheduled_date}`;card.append(info);
+   const spender=document.createElement('select');for(const [value,label] of [['joint','Joint'],['individual','Me']]){const opt=document.createElement('option');opt.value=value;opt.textContent=label;spender.append(opt)}card.append(spender);
+   const preview=document.createElement('small');preview.textContent=rule.currency==='SGD'?'SGD '+money(rule.amount):'Fetching reference rate…';card.append(preview);
+   let fx={rate:1,date:occurrence.scheduled_date};
+   const rateInput=document.createElement('input');rateInput.type='number';rateInput.step='any';rateInput.min='0.00000001';rateInput.placeholder='SGD per '+rule.currency;
+   if(rule.currency!=='SGD'){
+    const label=document.createElement('label');label.textContent='Exchange rate (SGD per '+rule.currency+')';card.append(label,rateInput);
+    fx=null;
+    rateInput.oninput=()=>{const r=Number(rateInput.value);fx=Number.isFinite(r)&&r>0?{rate:r,date:occurrence.scheduled_date}:null;preview.textContent=fx?'SGD '+money(rule.amount*r)+' (manual rate)':'Enter a valid rate';};
+    try{
+     const url=new URL('https://api.frankfurter.dev/v2/rate/'+encodeURIComponent(rule.currency)+'/SGD');url.searchParams.set('date',occurrence.scheduled_date);
+     const res=await fetch(url,{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
+     const row=await res.json();if(row.base!==rule.currency||row.quote!=='SGD'||!(Number(row.rate)>0)||row.date>occurrence.scheduled_date)throw Error('Invalid reference rate');
+     fx={rate:Number(row.rate),date:row.date};rateInput.value=String(row.rate);preview.textContent='≈ SGD '+money(rule.amount*fx.rate)+' · rate date '+fx.date;
+    }catch(e){preview.textContent='Rate unavailable. Enter your bank rate manually.'}
+   }
+   const confirm=document.createElement('button');confirm.textContent='Confirm';
+   const skip=document.createElement('button');skip.textContent='Skip';skip.className='secondary';
+   const run=async(action)=>{
+    if(action==='confirm'&&!fx){alert('Enter a valid SGD exchange rate first.');return}
+    const verb=action==='confirm'?'record this payment as a transaction':'skip this payment';
+    if(!window.confirm('Are you sure you want to '+verb+'?'))return;
+    confirm.disabled=true;skip.disabled=true;
+    try{
+     const params={p_occurrence_id:occurrence.id,p_action:action,p_spender_type:spender.value};
+     if(action==='confirm'&&rule.currency!=='SGD'){params.p_exchange_rate=fx.rate;params.p_rate_date=fx.date}
+     const {error}=await db.rpc('ledger_review_occurrence',params);if(error)throw error;
+     $('pendingStatus').textContent=action==='confirm'?'Payment confirmed and recorded.':'Payment skipped.';
+     await refresh();await loadPending();
+    }catch(e){$('pendingStatus').textContent='Could not review payment: '+e.message;confirm.disabled=false;skip.disabled=false}
+   };
+   confirm.onclick=()=>run('confirm');skip.onclick=()=>run('skip');card.append(confirm,skip);host.append(card);
+  }
+  if(!due.length){host.textContent='No payments currently due.';$('pendingStatus').textContent='All caught up.'}
+  else $('pendingStatus').textContent=due.length+' payment(s) awaiting review.';
+ }catch(e){$('pendingStatus').textContent='Could not load pending payments: '+e.message}
+}
