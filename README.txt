@@ -25,3 +25,5 @@ V10 grouped schedules: Active/Paused/Stopped, View history (latest 100 occurrenc
 V11 dashboard: Overview tab with reporting month, SGD income, expenses, net cash flow, transaction count, category breakdown and joint/individual expense breakdown. Reads month-specific transactions in paginated batches of 500, up to 10,000 rows; pending recurring payments excluded. Uses stored amount_sgd, not live exchange rates. UI refreshed with responsive cards and dark-mode support. No SQL migration required.
 
 Dashboard: timeframe options selected month, last three months, year to date and custom range; income/expense category breakdown selector.
+
+V13 fix: dashboard section is unhidden on successful sign-in so tab switching works.
