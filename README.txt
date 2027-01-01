@@ -27,3 +27,5 @@ V11 dashboard: Overview tab with reporting month, SGD income, expenses, net cash
 Dashboard: timeframe options selected month, last three months, year to date and custom range; income/expense category breakdown selector.
 
 V13 fix: dashboard section is unhidden on successful sign-in so tab switching works.
+
+V14: fixed bottom tab bar visible while signed in, including mobile safe area.
