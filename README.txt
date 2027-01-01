@@ -7,3 +7,5 @@ Select transaction date, original amount, currency. For non-SGD currencies it re
 The currency dropdown contains a common subset of currencies. If API lookup fails, you may enter your bank rate manually. Do not save with unknown rates.
 Limitations: Test build only. It has no server-side independent verification of the conversion; reference rates differ from bank/card settlement rates. JavaScript floating-point arithmetic is rounded to two decimal places; high-value financial reconciliation needs decimal-safe calculations. The CSV exports only latest 100 records. Recurring confirmation not implemented. End-to-end RLS testing with a real second user and backups still required before real sensitive data.
 Source: Frankfurter https://frankfurter.dev/ (no API key). Rates are reference values.
+
+FX fix v4: single-pair Frankfurter endpoint, explicit manual rate preview, cache revision. Enter both original amount and exchange rate; reference rates may not be available for every date.
