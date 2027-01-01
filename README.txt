@@ -17,3 +17,7 @@ Recurring v6: initialise required next_run_date to first due date when creating 
 Pending v7: On sign-in/refresh, calls ledger_generate_due, reads pending occurrences and renders Confirm/Skip buttons. Confirmation requires user approval and is executed by ledger_review_occurrence. Foreign currency uses Frankfurter reference rate with manual fallback. Requires both database functions installed and tested. No push notifications or background scheduler. Monthly recurrence uses backend schedule.
 
 V8: Four mobile tabs (Add, Pending, Recurring, History) and recurring schedule Edit/Pause/Resume/Stop. IMPORTANT: Run recurring_manage.sql in Supabase before using management controls. Editing is blocked while pending occurrences exist; review them first. Stop deactivates the schedule, preserving history. Pausing does not discard pending occurrences. Resume can surface overdue occurrences. Test with non-sensitive data first.
+
+V9 stop fix: run recurring_manage_stop_fixed.sql first. Adds stopped_at and replaces management RPC. Stop now permanently deactivates without changing end_date, and stopped schedules cannot resume or edit.
+
+V10 grouped schedules: Active/Paused/Stopped, View history (latest 100 occurrences), Hide/Unhide stopped schedules, and Delete if empty. Run recurring_manage_grouped.sql in Supabase before deploying. Deletion is permanently allowed ONLY for stopped schedules with no occurrences; all schedules with occurrences must be hidden instead. Hidden schedules remain in DB and can be shown via checkbox. No transaction deletion is performed.

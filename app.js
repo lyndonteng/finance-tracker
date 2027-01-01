@@ -57,9 +57,40 @@ function editCategoryOptions(){const list=categories.filter(c=>c.type===$('eType
 $('eType').onchange=editCategoryOptions;
 $('eCancel').onclick=()=>show('rEditBox',false);
 $('eSave').onclick=async()=>{if(!editingRule)return;const args={p_id:editingRule.id,p_action:'edit',p_amount:Number($('eAmount').value),p_type:$('eType').value,p_category_id:$('eCategory').value,p_currency:$('eCurrency').value,p_frequency:$('eFrequency').value,p_start_date:$('eStart').value,p_next_run_date:$('eNext').value,p_end_date:$('eEnd').value||null,p_description:$('eDescription').value||null};if(!window.confirm('Save changes to future recurring payments?'))return;const {error}=await db.rpc('ledger_manage_recurring',args);if(error){$('rStatus').textContent=error.message;return}show('rEditBox',false);$('rStatus').textContent='Schedule updated.';await loadRecurring()};
-async function loadRecurring(){const {data,error}=await db.from('recurring_transactions').select('id,type,amount,currency,frequency,start_date,next_run_date,end_date,category_id,description,is_active').eq('household_id',household).order('start_date',{ascending:true}).limit(100);if(error){$('rStatus').textContent='Could not load schedules: '+error.message;return}const host=$('rList');host.replaceChildren();for(const r of data||[]){const el=document.createElement('article');const label=document.createElement('p');label.textContent=`${categories.find(c=>c.id===r.category_id)?.name||'Category'} · ${r.type} · ${r.currency} ${money(r.amount)} · ${r.frequency} · next ${r.next_run_date} · ${r.is_active?'Active':'Paused/stopped'}`;el.append(label);
- const edit=document.createElement('button');edit.textContent='Edit';edit.onclick=()=>{editingRule=r;$('eAmount').value=r.amount;$('eType').value=r.type;editCategoryOptions();$('eCategory').value=r.category_id;$('eCurrency').value=r.currency;$('eFrequency').value=r.frequency;$('eStart').value=r.start_date;$('eNext').value=r.next_run_date;$('eEnd').value=r.end_date||'';$('eDescription').value=r.description||'';show('rEditBox',true);$('rEditBox').scrollIntoView({behavior:'smooth'})};el.append(edit);
- for(const action of [r.is_active?'pause':'resume','stop']){const button=document.createElement('button');button.className='secondary';button.textContent=action[0].toUpperCase()+action.slice(1);button.onclick=async()=>{if(!window.confirm(action+' this schedule?'))return;const {error}=await db.rpc('ledger_manage_recurring',{p_id:r.id,p_action:action});$('rStatus').textContent=error?error.message:'Schedule '+action+'d.';if(!error)await loadRecurring()};el.append(button)}host.append(el)}if(!(data||[]).length)host.textContent='No recurring schedules yet.'}
+$('showHidden').onchange=loadRecurring;
+$('rHistoryClose').onclick=()=>show('rHistory',false);
+async function recurringAction(id,action){
+ const wording=action==='delete'?'Permanently delete this schedule? Only schedules with NO occurrences can be deleted.':'Are you sure you want to '+action+' this schedule?';
+ if(!window.confirm(wording))return;
+ const {error}=await db.rpc('ledger_manage_recurring',{p_id:id,p_action:action});
+ $('rStatus').textContent=error?error.message:'Schedule '+action+' completed.';
+ if(!error)await loadRecurring();
+}
+async function viewRecurringHistory(rule){
+ const {data,error}=await db.from('recurring_occurrences').select('scheduled_date,status,transaction_id,reviewed_at').eq('recurring_transaction_id',rule.id).order('scheduled_date',{ascending:false}).limit(100);
+ show('rHistory',true);const box=$('rHistoryList');box.replaceChildren();
+ if(error){box.textContent='Could not load history: '+error.message;return}
+ const header=document.createElement('p');header.textContent=(rule.description||categories.find(c=>c.id===rule.category_id)?.name||'Schedule')+' · '+rule.currency+' '+money(rule.amount);box.append(header);
+ for(const o of data||[]){const item=document.createElement('article');item.textContent=o.scheduled_date+' · '+o.status+(o.transaction_id?' · Transaction: '+o.transaction_id:'');box.append(item)}
+ if(!(data||[]).length){const p=document.createElement('p');p.textContent='No occurrences recorded.';box.append(p)}
+ $('rHistory').scrollIntoView({behavior:'smooth'});
+}
+async function loadRecurring(){
+ const {data,error}=await db.from('recurring_transactions').select('id,type,amount,currency,frequency,start_date,next_run_date,end_date,category_id,description,is_active,stopped_at,hidden_at').eq('household_id',household).order('start_date',{ascending:true}).limit(100);
+ if(error){$('rStatus').textContent='Could not load schedules: '+error.message;return}
+ const host=$('rList');host.replaceChildren();
+ const groups=[['Active',r=>r.is_active&&!r.stopped_at],['Paused',r=>!r.is_active&&!r.stopped_at],['Stopped',r=>!!r.stopped_at]];
+ for(const [heading,predicate] of groups){const rules=(data||[]).filter(r=>predicate(r)&&(!$('showHidden').checked?!r.hidden_at:true));
+ const title=document.createElement('h3');title.textContent=heading+' ('+rules.length+')';host.append(title);
+ for(const r of rules){const el=document.createElement('article');const label=document.createElement('p');label.textContent=`${categories.find(c=>c.id===r.category_id)?.name||'Category'} · ${r.type} · ${r.currency} ${money(r.amount)} · ${r.frequency} · next ${r.next_run_date}${r.hidden_at?' · Hidden':''}`;el.append(label);
+ const button=(name,fn,secondary=true)=>{const b=document.createElement('button');b.textContent=name;if(secondary)b.className='secondary';b.onclick=fn;el.append(b)};
+ button('View history',()=>viewRecurringHistory(r));
+ if(!r.stopped_at){button('Edit',()=>{editingRule=r;$('eAmount').value=r.amount;$('eType').value=r.type;editCategoryOptions();$('eCategory').value=r.category_id;$('eCurrency').value=r.currency;$('eFrequency').value=r.frequency;$('eStart').value=r.start_date;$('eNext').value=r.next_run_date;$('eEnd').value=r.end_date||'';$('eDescription').value=r.description||'';show('rEditBox',true);$('rEditBox').scrollIntoView({behavior:'smooth'})});button(r.is_active?'Pause':'Resume',()=>recurringAction(r.id,r.is_active?'pause':'resume'));button('Stop',()=>recurringAction(r.id,'stop'))}
+ else{button(r.hidden_at?'Unhide':'Hide',()=>recurringAction(r.id,r.hidden_at?'unhide':'hide'));button('Delete if empty',()=>recurringAction(r.id,'delete'))}
+ host.append(el)}
+ if(!rules.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='None';host.append(empty)}
+ }
+}
 // Due-payment review. Server-side RPC performs membership and status checks atomically.
 $('reloadPending').onclick=loadPending;
 async function loadPending(){
