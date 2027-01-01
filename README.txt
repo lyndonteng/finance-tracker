@@ -11,3 +11,5 @@ Source: Frankfurter https://frankfurter.dev/ (no API key). Rates are reference v
 FX fix v4: single-pair Frankfurter endpoint, explicit manual rate preview, cache revision. Enter both original amount and exchange rate; reference rates may not be available for every date.
 
 Recurring v5: Create and list recurring_transactions schedules. Does not post transactions or confirm occurrences. Confirmation/skip needs a schema-specific audited RPC; do not grant client UPDATE on recurring_occurrences. Assumes recurring_transactions has household_id, created_by, type, amount, category_id, currency, frequency, start_date, end_date. If insert fails, inspect exact table schema and do not modify privileges blindly.
+
+Recurring v6: initialise required next_run_date to first due date when creating a recurring schedule. Confirmation still not enabled.
