@@ -29,3 +29,5 @@ Dashboard: timeframe options selected month, last three months, year to date and
 V13 fix: dashboard section is unhidden on successful sign-in so tab switching works.
 
 V14: fixed bottom tab bar visible while signed in, including mobile safe area.
+
+V15: icon + label bottom navigation, five equal-width tabs on iPhone and spacious desktop labels; date/month input width fixes for iOS.
