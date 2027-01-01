@@ -1,7 +1,9 @@
-Household Ledger v2 - password reset
+Household Ledger v3 - historical currency conversion
 
-Upload index.html, app.js, sw.js and manifest.webmanifest to the ROOT of the existing GitHub Pages repository, replacing the old files. Do not upload ZIP directly.
-Supabase > Authentication > URL Configuration: Site URL and allowed redirect URL must equal your published GitHub Pages address including the trailing slash.
-Open your site, connect with Supabase project URL and PUBLISHABLE key (never secret/service_role). Choose Forgot password?, enter the existing user email, request one link. Open the latest recovery email in the same browser. Choose a new password, then sign in.
-If the old PWA remains cached, refresh/reopen or clear site data. Supabase default email sending has strict limits.
-Security: this is a test starter, not a production financial application. Test authenticated RLS and grants before using real records. Only SGD entries; CSV exports latest 100 records. No recurring confirmation or foreign currency conversion yet.
+Upload index.html, app.js, sw.js and manifest.webmanifest to the ROOT of your existing GitHub Pages repository, replacing the old files. Do not upload ZIP directly.
+Supabase > Authentication > URL Configuration: Site URL and allowed Redirect URL should match your GitHub Pages address including trailing slash.
+The app uses Supabase project URL + PUBLISHABLE key only. Never put a secret or service_role key in the frontend.
+Select transaction date, original amount, currency. For non-SGD currencies it requests Frankfurter v2 historical reference rate and displays SGD preview. You can manually edit the rate if your bank used a different rate. The app saves original amount, currency, exchange_rate, amount_sgd, rate_date. No future dates. Weekend/holiday rates may be carried from an earlier day; actual rate date is shown. A manual override stores transaction date as rate_date (it is not a provider observation date).
+The currency dropdown contains a common subset of currencies. If API lookup fails, you may enter your bank rate manually. Do not save with unknown rates.
+Limitations: Test build only. It has no server-side independent verification of the conversion; reference rates differ from bank/card settlement rates. JavaScript floating-point arithmetic is rounded to two decimal places; high-value financial reconciliation needs decimal-safe calculations. The CSV exports only latest 100 records. Recurring confirmation not implemented. End-to-end RLS testing with a real second user and backups still required before real sensitive data.
+Source: Frankfurter https://frankfurter.dev/ (no API key). Rates are reference values.
