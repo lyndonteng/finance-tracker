@@ -1,9 +1,7 @@
-Household Ledger PWA starter
+Household Ledger v2 - password reset
 
-1. Host index.html, app.js, sw.js and manifest.webmanifest together on an HTTPS static host (e.g. Netlify Drop or GitHub Pages). Do not open index.html as file://.
-2. Open the hosted URL on your phone. Enter your Supabase project URL and PUBLISHABLE key only. Do not enter a secret or service-role key.
-3. Sign in with the email/password for your existing Supabase Auth user. The app reads your household membership and categories, and can insert SGD transactions.
-4. If insert fails, check authenticated grants, RLS policies, category_id column, spender_type column, and required constraints. SQL Editor tests do not prove client RLS works.
-5. CSV export currently includes the 100 most recent records, not a complete historical export.
-6. This is a starter, not a finished financial app: no historical FX lookup, second member selector, recurring confirmation, offline transaction queue, full export, or push reminders yet. It needs live security testing before real data.
-7. Internet connection is required for sign-in and saving; the shell may be cached for offline display only.
+Upload index.html, app.js, sw.js and manifest.webmanifest to the ROOT of the existing GitHub Pages repository, replacing the old files. Do not upload ZIP directly.
+Supabase > Authentication > URL Configuration: Site URL and allowed redirect URL must equal your published GitHub Pages address including the trailing slash.
+Open your site, connect with Supabase project URL and PUBLISHABLE key (never secret/service_role). Choose Forgot password?, enter the existing user email, request one link. Open the latest recovery email in the same browser. Choose a new password, then sign in.
+If the old PWA remains cached, refresh/reopen or clear site data. Supabase default email sending has strict limits.
+Security: this is a test starter, not a production financial application. Test authenticated RLS and grants before using real records. Only SGD entries; CSV exports latest 100 records. No recurring confirmation or foreign currency conversion yet.
