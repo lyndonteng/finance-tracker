@@ -7,7 +7,7 @@ $('signin').onclick=async()=>{try{const {data,error}=await db.auth.signInWithPas
 $('forgot').onclick=()=>{$('resetEmail').value=$('email').value;screen('request');msg('')};$('back').onclick=()=>{screen('login');msg('')};
 $('sendReset').onclick=async()=>{try{const email=$('resetEmail').value.trim();if(!email)throw Error('Enter your email address.');const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;msg('If eligible, a reset email was requested. Check inbox and spam; avoid repeated requests.')}catch(e){msg('Reset request failed: '+e.message)}};
 $('setPassword').onclick=async()=>{try{const p=$('newPassword').value;if(p.length<12)throw Error('Use at least 12 characters.');if(p!==$('confirmPassword').value)throw Error('Passwords do not match.');const {data:{session}}=await db.auth.getSession();if(!session)throw Error('Recovery session missing or expired.');const {error}=await db.auth.updateUser({password:p});if(error)throw error;recovery=false;$('newPassword').value='';$('confirmPassword').value='';await db.auth.signOut();history.replaceState(null,'',location.pathname);screen('login');msg('Password updated. Sign in with your new password.')}catch(e){msg('Could not update password: '+e.message)}};
-async function ready(u){user=u;const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);if(me)throw me;if(m?.length!==1)throw Error('Expected exactly one household membership.');household=m[0].household_id;const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');if(ce)throw ce;categories=c||[];show('login',false);show('request',false);show('newpass',false);show('app',true);show('history',true);show('recurring',true);show('pending',true);show('tabs',true);activateTab('app');$('identity').textContent=u.email;renderCategories();await refresh();await loadRate();renderRecurringCategories();await loadRecurring();await loadPending();msg('Signed in. Choose a date, currency and amount.')}
+async function ready(u){user=u;const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);if(me)throw me;if(m?.length!==1)throw Error('Expected exactly one household membership.');household=m[0].household_id;const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');if(ce)throw ce;categories=c||[];show('login',false);show('request',false);show('newpass',false);show('app',true);show('history',true);show('recurring',true);show('pending',true);show('tabs',true);activateTab('dashboard');$('identity').textContent=u.email;renderCategories();await refresh();await loadRate();renderRecurringCategories();await loadRecurring();await loadPending();await loadDashboard();msg('Signed in. Choose a date, currency and amount.')}
 function renderCategories(){const c=categories.filter(x=>x.type===$('type').value);$('category').replaceChildren(...c.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.name;return o}))}$('type').onchange=renderCategories;
 const money=n=>Number(n).toLocaleString('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2});
 function updatePreview(){
@@ -40,7 +40,7 @@ async function loadRate(){
 }
 $('currency').onchange=loadRate;$('date').onchange=loadRate;$('amount').oninput=updatePreview;
 $('rate').oninput=()=>{fetchSequence++;const r=Number($('rate').value);if(!$('rate').value||!Number.isFinite(r)||r<=0){rateDate=null;$('fxStatus').textContent='Enter a positive exchange rate.'}else if($('date').value&&$('date').value<=today()){rateDate=$('date').value;rateMode='manual';$('fxStatus').textContent='Manual rate entered. Check the original amount and SGD preview.'}updatePreview()};
-$('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const joint=$('spender').value==='joint';const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:user.id,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
+$('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const joint=$('spender').value==='joint';const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:user.id,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();await loadDashboard();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
 async function refresh(){const {data,error}=await db.from('transactions').select('date,type,amount,currency,amount_sgd,exchange_rate,rate_date,category_id,spender_type,description').eq('household_id',household).order('date',{ascending:false}).limit(100);if(error)throw error;records=data||[];$('items').replaceChildren(...records.map(r=>{const a=document.createElement('article');a.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${r.spender_type} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})`;return a}))}
 $('export').onclick=()=>{const cols=['date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','description'];const csv=[cols.join(','),...records.map(r=>cols.map(k=>'"'+String(r[k]??'').replaceAll('"','""')+'"').join(','))].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='household-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $('signout').onclick=async()=>{await db.auth.signOut();show('app',false);show('history',false);show('recurring',false);show('pending',false);show('tabs',false);screen('login');msg('Signed out.')};if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
@@ -51,8 +51,8 @@ $('rType').onchange=renderRecurringCategories;
 $('rStart').value=today();
 $('rSave').onclick=async()=>{try{if(!db||!household)throw Error('Sign in first.');const amount=Number($('rAmount').value),start=$('rStart').value,end=$('rEnd').value;if(!(amount>0)||!start||!$('rCategory').value||end&&end<start)throw Error('Check amount, category and dates.');const row={household_id:household,created_by:user.id,type:$('rType').value,amount,category_id:$('rCategory').value,currency:$('rCurrency').value,frequency:$('rFrequency').value,start_date:start,next_run_date:start,end_date:end||null};const {error}=await db.from('recurring_transactions').insert(row);if(error)throw error;$('rStatus').textContent='Recurring schedule created. No transaction was posted.';await loadRecurring()}catch(e){$('rStatus').textContent='Could not create schedule: '+e.message}};
 let editingRule=null;
-function activateTab(name){for(const id of ['app','pending','recurring','history'])$(id).classList.toggle('tab-hidden',id!==name);for(const b of document.querySelectorAll('#tabs button')){b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-pressed',String(b.dataset.tab===name))}window.scrollTo(0,0)}
-for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{activateTab(b.dataset.tab);if(b.dataset.tab==='pending')loadPending();if(b.dataset.tab==='recurring')loadRecurring()};
+function activateTab(name){for(const id of ['dashboard','app','pending','recurring','history'])$(id).classList.toggle('tab-hidden',id!==name);for(const b of document.querySelectorAll('#tabs button')){b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-pressed',String(b.dataset.tab===name))}window.scrollTo(0,0)}
+for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{activateTab(b.dataset.tab);if(b.dataset.tab==='pending')loadPending();if(b.dataset.tab==='recurring')loadRecurring();if(b.dataset.tab==='dashboard')loadDashboard()};
 function editCategoryOptions(){const list=categories.filter(c=>c.type===$('eType').value);$('eCategory').replaceChildren(...list.map(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;return o}))}
 $('eType').onchange=editCategoryOptions;
 $('eCancel').onclick=()=>show('rEditBox',false);
@@ -137,7 +137,7 @@ async function loadPending(){
      if(action==='confirm'&&rule.currency!=='SGD'){params.p_exchange_rate=fx.rate;params.p_rate_date=fx.date}
      const {error}=await db.rpc('ledger_review_occurrence',params);if(error)throw error;
      $('pendingStatus').textContent=action==='confirm'?'Payment confirmed and recorded.':'Payment skipped.';
-     await refresh();await loadPending();
+     await refresh();await loadDashboard();await loadPending();
     }catch(e){$('pendingStatus').textContent='Could not review payment: '+e.message;confirm.disabled=false;skip.disabled=false}
    };
    confirm.onclick=()=>run('confirm');skip.onclick=()=>run('skip');card.append(confirm,skip);host.append(card);
@@ -146,3 +146,43 @@ async function loadPending(){
   else $('pendingStatus').textContent=due.length+' payment(s) awaiting review.';
  }catch(e){$('pendingStatus').textContent='Could not load pending payments: '+e.message}
 }
+
+// Dashboard: page through all matching transactions for the selected month, not just the recent 100.
+$('dashMonth').value=today().slice(0,7);
+$('dashMonth').addEventListener('change',loadDashboard);
+$('dashFrom').value=today().slice(0,7)+'-01';$('dashTo').value=today();
+$('dashPeriod').onchange=()=>{show('dashCustom',$('dashPeriod').value==='custom');show('dashMonthBox',$('dashPeriod').value==='month');loadDashboard()};
+$('dashFrom').onchange=loadDashboard;$('dashTo').onchange=loadDashboard;
+$('dashView').onchange=()=>{if(window.dashboardCache)renderDashBreakdown(window.dashboardCache)};
+$('dashReload').onclick=loadDashboard;
+const sgd=n=>'S$'+money(n);
+function dashRows(target,entries){const box=$(target);box.replaceChildren();if(!entries.length){const empty=document.createElement('p');empty.className='empty-note';empty.textContent='No matching transactions for this period.';box.append(empty);return}const maximum=Math.max(...entries.map(x=>x[1]),0);for(const [name,value] of entries){const row=document.createElement('div');row.className='breakdown-row';const label=document.createElement('div');label.className='breakdown-label';const left=document.createElement('span');left.textContent=name;const right=document.createElement('span');right.textContent=sgd(value);label.append(left,right);const track=document.createElement('div');track.className='bar-track';const bar=document.createElement('div');bar.className='bar-fill';bar.style.width=(maximum?Math.min(100,value/maximum*100):0)+'%';track.append(bar);row.append(label,track);box.append(row)}}
+let dashRequest=0;
+async function loadDashboard(){
+ if(!db||!household)return;
+ const request=++dashRequest,month=$('dashMonth').value;
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)){$('dashStatus').textContent='Choose a valid reporting month.';return}
+ const [year,m]=month.split('-').map(Number);let start=month+'-01',next=new Date(Date.UTC(year,m,1)).toISOString().slice(0,10);
+ const period=$('dashPeriod').value;
+ if(period==='three'){start=new Date(Date.UTC(year,m-3,1)).toISOString().slice(0,10)}
+ if(period==='year'){start=year+'-01-01'}
+ if(period==='custom'){start=$('dashFrom').value;const end=$('dashTo').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||start>end){$('dashStatus').textContent='Choose a valid date range.';return}const d=new Date(end+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);next=d.toISOString().slice(0,10)}
+ $('dashStatus').textContent='Loading monthly totals…';
+ try{
+  const all=[];let offset=0;
+  while(true){
+   const {data,error}=await db.from('transactions').select('id,date,type,amount_sgd,category_id,spender_type').eq('household_id',household).gte('date',start).lt('date',next).order('id',{ascending:true}).range(offset,offset+499);
+   if(error)throw error;if(request!==dashRequest)return;
+   const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;
+   if(offset>=10000)throw Error('Too many transactions for the browser dashboard. Use a server-side aggregate for larger datasets.');
+  }
+  let income=0,expense=0;const cats=new Map(),incomeCats=new Map(),spenders=new Map();
+  for(const r of all){const amount=Number(r.amount_sgd);if(!Number.isFinite(amount)||amount<0)throw Error('A transaction has an invalid SGD amount.');if(r.type==='income'){income+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';incomeCats.set(name,(incomeCats.get(name)||0)+amount)}else if(r.type==='expense'){expense+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';cats.set(name,(cats.get(name)||0)+amount);const who=r.spender_type==='joint'?'Joint':'Individual';spenders.set(who,(spenders.get(who)||0)+amount)}}
+  if(request!==dashRequest)return;
+  $('dashIncome').textContent=sgd(income);$('dashExpense').textContent=sgd(expense);$('dashNet').textContent=sgd(income-expense);$('dashCount').textContent=String(all.length);
+  window.dashboardCache={cats,incomeCats};renderDashBreakdown(window.dashboardCache);dashRows('dashSpenders',[...spenders].sort((a,b)=>b[1]-a[1]));
+  $('dashStatus').textContent='Showing '+start+' to '+new Date(new Date(next+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10)+' · '+all.length+' saved transactions.';
+ }catch(e){if(request===dashRequest)$('dashStatus').textContent='Dashboard could not load: '+e.message}
+}
+
+function renderDashBreakdown({cats,incomeCats}){const isIncome=$('dashView').value==='income';$('dashBreakTitle').textContent=isIncome?'Income by category':'Expenses by category';dashRows('dashCategories',[...(isIncome?incomeCats:cats)].sort((a,b)=>b[1]-a[1]));}

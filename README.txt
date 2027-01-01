@@ -21,3 +21,7 @@ V8: Four mobile tabs (Add, Pending, Recurring, History) and recurring schedule E
 V9 stop fix: run recurring_manage_stop_fixed.sql first. Adds stopped_at and replaces management RPC. Stop now permanently deactivates without changing end_date, and stopped schedules cannot resume or edit.
 
 V10 grouped schedules: Active/Paused/Stopped, View history (latest 100 occurrences), Hide/Unhide stopped schedules, and Delete if empty. Run recurring_manage_grouped.sql in Supabase before deploying. Deletion is permanently allowed ONLY for stopped schedules with no occurrences; all schedules with occurrences must be hidden instead. Hidden schedules remain in DB and can be shown via checkbox. No transaction deletion is performed.
+
+V11 dashboard: Overview tab with reporting month, SGD income, expenses, net cash flow, transaction count, category breakdown and joint/individual expense breakdown. Reads month-specific transactions in paginated batches of 500, up to 10,000 rows; pending recurring payments excluded. Uses stored amount_sgd, not live exchange rates. UI refreshed with responsive cards and dark-mode support. No SQL migration required.
+
+Dashboard: timeframe options selected month, last three months, year to date and custom range; income/expense category breakdown selector.
