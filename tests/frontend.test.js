@@ -16,7 +16,8 @@ test('history refresh includes edit identity and version',()=>{
 test('history is newest-first with creation-time tie breaking',()=>{
   assert.match(app,/select\(\[\.\.\.historyColumns,'created_at'\]\.join\(','\)\)/);
   assert.match(app,/order\('date',\{ascending:false\}\)\.order\('created_at',\{ascending:false\}\)\.order\('id',\{ascending:false\}\)/);
-  assert.match(app,/String\(b\.created_at\|\|''\).*String\(b\.id\|\|''\)/);
+  const filtered=app.match(/function filteredHistory\(\)\{([\s\S]*?)\n\}/)?.[1]||'';
+  assert.doesNotMatch(filtered,/\.sort\(/);
 });
 
 test('new entries default spender to the logged-in user',()=>{
@@ -81,13 +82,20 @@ test('index loads CSV protection before application code',()=>{
   assert.ok(index.indexOf('csv.js')<index.indexOf('app.js'));
   assert.ok(index.indexOf('calculator.js')<index.indexOf('app.js'));
   assert.match(index,/id="amountCalculator"/);
-  assert.match(app,/\$\('amount'\)\.closest\('label'\)\.after\(trigger\)/);
+  assert.match(app,/amountLabel\.before\(controls\);controls\.append\(amountLabel,trigger\)/);
 });
 
-test('service worker caches CSV and calculator tools in current v24 shell',()=>{
-  assert.match(sw,/ledger-shell-v24/);
+test('service worker caches CSV and calculator tools in current v25 shell',()=>{
+  assert.match(sw,/ledger-shell-v25/);
   assert.match(sw,/\.\/csv\.js/);
   assert.match(sw,/\.\/calculator\.js/);
+});
+
+test('transaction form uses tablet grid and calculator inline controls',()=>{
+  assert.match(index,/@media\(min-width:760px\)/);
+  assert.match(index,/#app:not\(\.hidden\)\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(app,/controls\.className='amount-entry-controls'/);
+  assert.match(index,/\.amount-entry-controls\{grid-column:1\/-1;display:grid/);
 });
 
 test('password recovery widget deep-link behavior remains intact',()=>{

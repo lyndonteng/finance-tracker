@@ -101,7 +101,8 @@ async function loadRate(){
 $('currency').onchange=loadRate;$('date').onchange=loadRate;$('amount').oninput=updatePreview;
 function setupAmountCalculator(){
  const trigger=document.createElement('button');trigger.type='button';trigger.className='secondary';trigger.textContent='Calculator';trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-controls','amountCalculator');
- $('amount').closest('label').after(trigger);
+ const amountLabel=$('amount').closest('label'),controls=document.createElement('div');controls.className='amount-entry-controls';
+ amountLabel.before(controls);controls.append(amountLabel,trigger);
  const dialog=$('amountCalculator'),expression=$('calculatorExpression'),result=$('calculatorResult'),status=$('calculatorStatus'),use=$('calculatorUse');
  function evaluate(){
   try{
@@ -164,8 +165,7 @@ function historySpender(row){return row.spender_type==='joint'?'Joint':(MEMBER_L
 function tripName(tripId){return trips.find(t=>t.id===tripId)?.name||''}
 function filteredHistory(){
  const text=$('historySearch').value.trim().toLowerCase(),who=$('historySpender').value,trip=$('historyTrip')?.value||'',from=$('historyFrom').value,to=$('historyTo').value;
- return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!trip||(trip==='everyday'?r.trip_id==null:r.trip_id===trip))&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r),tripName(r.trip_id)].some(v=>String(v||'').toLowerCase().includes(text))))
-  .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||''))||String(b.id||'').localeCompare(String(a.id||'')));
+ return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!trip||(trip==='everyday'?r.trip_id==null:r.trip_id===trip))&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r),tripName(r.trip_id)].some(v=>String(v||'').toLowerCase().includes(text))));
 }
 function renderHistory(){
  const rows=filteredHistory(),host=$('items');host.replaceChildren();

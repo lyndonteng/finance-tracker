@@ -67,10 +67,25 @@ dialog.edit-dialog{width:min(680px,calc(100% - 24px));max-height:calc(100dvh - 2
 dialog.edit-dialog::backdrop{background:#0b1f19b8}
 .calculator-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
 .calculator-grid button{margin:0;min-height:44px}
+.calculator-grid button[data-calculator-action="clear"],.calculator-grid button[data-calculator-action="backspace"]{background:#e0eee8;color:#176b61}
 .calculator-result{display:block;min-height:1.5em;margin:8px 0;font-weight:700}
 .edit-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
 .edit-actions button{margin:0}
 #editStatus,#editFxStatus{white-space:pre-wrap}
+dialog#amountCalculator{width:min(440px,calc(100% - 24px))}
+.calculator-result{box-sizing:border-box;padding:12px;text-align:right;font-size:1.35rem;font-variant-numeric:tabular-nums;background:#f0f5f2;border:1px solid #e0ebe5;border-radius:9px}
+@media(prefers-color-scheme:dark){.calculator-result{background:#193229;border-color:#517263;color:#f2faf6}}
+@media(min-width:760px){
+ main{max-width:1040px}
+ button{width:auto;min-width:110px;padding-inline:16px;white-space:normal}
+ #app:not(.hidden){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px;align-items:end}
+ #app>h2,#app>#identity,#app>small,#app>#fxStatus,#app>.preview,#app>button,#app>p{grid-column:1/-1}
+ #app>label{margin:10px 0 0}
+ .amount-entry-controls{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) 154px;align-items:end;gap:12px}
+ .amount-entry-controls label{margin:10px 0 0}
+ .amount-entry-controls button{width:100%;margin:0}
+ .calculator-grid button{width:100%;min-width:0;padding-inline:8px}
+}
 </style>
 </head><body>
 <!-- Persistent header keeps the sign-out action visible across authenticated pages. -->
@@ -127,7 +142,7 @@ dialog.edit-dialog::backdrop{background:#0b1f19b8}
 <button type="button" data-calculator-key="4">4</button><button type="button" data-calculator-key="5">5</button><button type="button" data-calculator-key="6">6</button><button type="button" data-calculator-key="×" aria-label="Multiply">×</button>
 <button type="button" data-calculator-key="1">1</button><button type="button" data-calculator-key="2">2</button><button type="button" data-calculator-key="3">3</button><button type="button" data-calculator-key="-" aria-label="Subtract">−</button>
 <button type="button" data-calculator-key="0">0</button><button type="button" data-calculator-key=".">.</button><button type="button" data-calculator-key="(">(</button><button type="button" data-calculator-key=")">)</button>
-<button type="button" data-calculator-action="clear">Clear</button><button type="button" data-calculator-action="backspace">Backspace</button><button type="button" data-calculator-key="+" aria-label="Add">+</button><button type="button" data-calculator-action="evaluate">=</button>
+<button type="button" data-calculator-action="clear">Clear</button><button type="button" data-calculator-action="backspace" aria-label="Backspace">⌫</button><button type="button" data-calculator-key="+" aria-label="Add">+</button><button type="button" data-calculator-action="evaluate">=</button>
 </div>
 <div class="edit-actions"><button id="calculatorUse" type="button" disabled>Use result</button><button id="calculatorCancel" type="button" class="secondary">Cancel</button></div>
 </dialog>
