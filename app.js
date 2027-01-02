@@ -291,10 +291,25 @@ function renderTrips(){
   const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Edit';
   edit.onclick=()=>{$('tripName').value=trip.name;$('tripDestination').value=trip.destination||'';$('tripStart').value=trip.start_date||'';$('tripEnd').value=trip.end_date||'';$('tripCurrency').value=trip.default_currency||'SGD';editingTripId=trip.id;$('tripCreate').textContent='Save trip changes';$('tripCancel')?.classList.remove('hidden')||null;$('tripName').focus()};
   card.append(edit);
-  const view=document.createElement('button');view.type='button';view.className='secondary';view.textContent='Open trip dashboard';view.onclick=()=>openTripDashboard(trip);card.append(view);
+  const view=document.createElement('button');view.type='button';view.className='secondary';
+  if(trip.archived_at){view.textContent='Open trip report';view.onclick=()=>openTripDashboard(trip)}
+  else{view.textContent='View travel dashboard';view.onclick=()=>viewTripDashboard(trip)}
+  card.append(view);
   if(!trip.archived_at){const archive=document.createElement('button');archive.type='button';archive.className='secondary';archive.textContent='Archive';archive.onclick=async()=>{if(!window.confirm('Archive this trip? Existing trip transactions and history will be preserved.'))return;const {error}=await db.rpc('ledger_archive_trip',{p_trip_id:trip.id});if(error){$('travelStatus').textContent=error.message;return}if(activeTripId===trip.id)clearActiveTrip();await loadTrips();updateHeaderTravel();$('travelStatus').textContent='Trip archived.'};card.append(archive)}
   list.append(card);
  }
+}
+function viewTripDashboard(trip){
+ if(trip.archived_at)return;
+ activeTripId=trip.id;
+ const key=travelStorageKey();if(key)localStorage.setItem(key,trip.id);
+ currentTripDashboardFilter=true;
+ dashboardFilterTripId=trip.id;
+ renderTrips();
+ updateTransactionTripSelection();
+ updateHeaderTravel();
+ activateTab('dashboard');
+ loadDashboard();
 }
 async function openTripDashboard(trip){
   const box=$('tripDashboard');box.classList.remove('hidden');box.replaceChildren();

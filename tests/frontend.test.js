@@ -123,6 +123,12 @@ test('dashboard current-trip filter toggles in place and shows only active-trip 
   assert.match(app,/if\(previousTripId!==dashboardFilterTripId\)loadDashboard\(\)/);
 });
 
+test('view travel dashboard returns to overview with that trip filter enabled',()=>{
+  assert.match(app,/view\.textContent='View travel dashboard';view\.onclick=\(\)=>viewTripDashboard\(trip\)/);
+  assert.match(app,/function viewTripDashboard\(trip\)[\s\S]*currentTripDashboardFilter=true;\s*dashboardFilterTripId=trip\.id;[\s\S]*activateTab\('dashboard'\);[\s\S]*loadDashboard\(\)/);
+  assert.match(app,/if\(trip\.archived_at\)\{view\.textContent='Open trip report'/);
+});
+
 test('v23 editing supplies trip_id by name',()=>{
   assert.match(app,/p_trip_id:tripId/);
   assert.match(app,/p_expected_edit_version:Number\(editingTransaction\.edit_version\|\|0\)/);
