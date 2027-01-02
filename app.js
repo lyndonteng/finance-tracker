@@ -40,7 +40,7 @@ async function loadRate(){
 }
 $('currency').onchange=loadRate;$('date').onchange=loadRate;$('amount').oninput=updatePreview;
 $('rate').oninput=()=>{fetchSequence++;const r=Number($('rate').value);if(!$('rate').value||!Number.isFinite(r)||r<=0){rateDate=null;$('fxStatus').textContent='Enter a positive exchange rate.'}else if($('date').value&&$('date').value<=today()){rateDate=$('date').value;rateMode='manual';$('fxStatus').textContent='Manual rate entered. Check the original amount and SGD preview.'}updatePreview()};
-$('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const selectedSpender=$('spender').value;const joint=selectedSpender==='joint';if(!joint&&!Object.hasOwn(MEMBER_LABELS,selectedSpender))throw Error('Select L, F or Joint.');const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:selectedSpender,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();await loadDashboard();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
+$('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const joint=$('spender').value==='joint';const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:user.id,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();await loadDashboard();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
 async function refresh(){const {data,error}=await db.from('transactions').select('date,type,amount,currency,amount_sgd,exchange_rate,rate_date,category_id,spender_type,description').eq('household_id',household).order('date',{ascending:false}).limit(100);if(error)throw error;records=data||[];$('items').replaceChildren(...records.map(r=>{const a=document.createElement('article');a.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${r.spender_type} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})`;return a}))}
 $('export').onclick=()=>{const cols=['date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','description'];const csv=[cols.join(','),...records.map(r=>cols.map(k=>'"'+String(r[k]??'').replaceAll('"','""')+'"').join(','))].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='household-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $('signout').onclick=async()=>{await db.auth.signOut();show('app',false);show('history',false);show('recurring',false);show('pending',false);show('tabs',false);show('dashboard',false);screen('login');msg('Signed out.')};if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
@@ -110,7 +110,7 @@ async function loadPending(){
    const card=document.createElement('article');
    const title=document.createElement('strong');title.textContent=categories.find(c=>c.id===rule.category_id)?.name||rule.description||'Recurring payment';card.append(title);
    const info=document.createElement('p');info.textContent=`${rule.type} · ${rule.currency} ${money(rule.amount)} · Due ${occurrence.scheduled_date}`;card.append(info);
-   const spender=document.createElement('select');for(const [value,label] of [['joint','Joint'],['individual','Me']]){const opt=document.createElement('option');opt.value=value;opt.textContent=label;spender.append(opt)}card.append(spender);
+   const spender=document.createElement('select');for(const [value,label] of [['joint','Joint'],['26d55422-18c6-4d9e-8ab2-1ea5d0b9b864','L'],['9aa9f45b-01ea-478e-ad1b-c0f1b5cf5da4','F']]){const opt=document.createElement('option');opt.value=value;opt.textContent=label;spender.append(opt)}card.append(spender);
    const preview=document.createElement('small');preview.textContent=rule.currency==='SGD'?'SGD '+money(rule.amount):'Fetching reference rate…';card.append(preview);
    let fx={rate:1,date:occurrence.scheduled_date};
    const rateInput=document.createElement('input');rateInput.type='number';rateInput.step='any';rateInput.min='0.00000001';rateInput.placeholder='SGD per '+rule.currency;
@@ -133,9 +133,9 @@ async function loadPending(){
     if(!window.confirm('Are you sure you want to '+verb+'?'))return;
     confirm.disabled=true;skip.disabled=true;
     try{
-     const params={p_occurrence_id:occurrence.id,p_action:action,p_spender_type:spender.value};
+     const params={p_occurrence_id:occurrence.id,p_action:action,p_spender_id:spender.value==='joint'?null:spender.value};
      if(action==='confirm'&&rule.currency!=='SGD'){params.p_exchange_rate=fx.rate;params.p_rate_date=fx.date}
-     const {error}=await db.rpc('ledger_review_occurrence',params);if(error)throw error;
+     const {error}=await db.rpc('ledger_review_occurrence_v18',params);if(error)throw error;
      $('pendingStatus').textContent=action==='confirm'?'Payment confirmed and recorded.':'Payment skipped.';
      await refresh();await loadDashboard();await loadPending();
     }catch(e){$('pendingStatus').textContent='Could not review payment: '+e.message;confirm.disabled=false;skip.disabled=false}
@@ -171,16 +171,16 @@ async function loadDashboard(){
  try{
   const all=[];let offset=0;
   while(true){
-   const {data,error}=await db.from('transactions').select('id,date,type,amount_sgd,category_id,spender_type,spender').eq('household_id',household).gte('date',start).lt('date',next).order('id',{ascending:true}).range(offset,offset+499);
+   const {data,error}=await db.from('transactions').select('id,date,type,amount_sgd,category_id,spender_type').eq('household_id',household).gte('date',start).lt('date',next).order('id',{ascending:true}).range(offset,offset+499);
    if(error)throw error;if(request!==dashRequest)return;
    const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;
    if(offset>=10000)throw Error('Too many transactions for the browser dashboard. Use a server-side aggregate for larger datasets.');
   }
-  let income=0,expense=0;const cats=new Map(),incomeCats=new Map(),spenders=new Map([['L',0],['F',0],['Joint',0]]);
-  for(const r of all){const amount=Number(r.amount_sgd);if(!Number.isFinite(amount)||amount<0)throw Error('A transaction has an invalid SGD amount.');if(r.type==='income'){income+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';incomeCats.set(name,(incomeCats.get(name)||0)+amount)}else if(r.type==='expense'){expense+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';cats.set(name,(cats.get(name)||0)+amount);const who=r.spender_type==='joint'?'Joint':(MEMBER_LABELS[r.spender]||'Unknown individual');spenders.set(who,(spenders.get(who)||0)+amount)}}
+  let income=0,expense=0;const cats=new Map(),incomeCats=new Map(),spenders=new Map();
+  for(const r of all){const amount=Number(r.amount_sgd);if(!Number.isFinite(amount)||amount<0)throw Error('A transaction has an invalid SGD amount.');if(r.type==='income'){income+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';incomeCats.set(name,(incomeCats.get(name)||0)+amount)}else if(r.type==='expense'){expense+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';cats.set(name,(cats.get(name)||0)+amount);const who=r.spender_type==='joint'?'Joint':'Individual';spenders.set(who,(spenders.get(who)||0)+amount)}}
   if(request!==dashRequest)return;
   $('dashIncome').textContent=sgd(income);$('dashExpense').textContent=sgd(expense);$('dashNet').textContent=sgd(income-expense);$('dashCount').textContent=String(all.length);
-  window.dashboardCache={cats,incomeCats};renderDashBreakdown(window.dashboardCache);dashRows('dashSpenders',[...spenders]);
+  window.dashboardCache={cats,incomeCats};renderDashBreakdown(window.dashboardCache);dashRows('dashSpenders',[...spenders].sort((a,b)=>b[1]-a[1]));
   $('dashStatus').textContent='Showing '+start+' to '+new Date(new Date(next+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10)+' · '+all.length+' saved transactions.';
  }catch(e){if(request===dashRequest)$('dashStatus').textContent='Dashboard could not load: '+e.message}
 }
