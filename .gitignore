@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+
+node_modules/
+backups/
+*.dump
+*.backup
+
+secrets/
+credentials.json
+
+.DS_Store
+*.log
