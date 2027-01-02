@@ -33,3 +33,9 @@ V14: fixed bottom tab bar visible while signed in, including mobile safe area.
 V15: icon + label bottom navigation, five equal-width tabs on iPhone and spacious desktop labels; date/month input width fixes for iOS.
 
 V16: Fix currency conversion preview contrast in dark mode, including SGD amount, rate date and status.
+
+V17: Added L/F/Joint expense attribution in the dashboard and manual transaction Spender selection. L = 26d55422-18c6-4d9e-8ab2-1ea5d0b9b864; F = 9aa9f45b-01ea-478e-ad1b-c0f1b5cf5da4. The authenticated user remains created_by; selected member is spender. Existing transaction INSERT RLS and household-spender foreign key were reviewed; no policy migration required.
+V18: Recurring payment spender is chosen at confirmation (Joint, L or F), not at schedule creation. Requires ledger_v18_spender_confirmation.sql installed before deploying the v18 app.js. This creates ledger_review_occurrence_v18; the original RPC remains for rollback. The new RPC validates both caller and selected spender household membership and preserves confirmation audit fields.
+V19: Replaced spender breakdown bars with a responsive doughnut-style pie chart showing L, F, Joint, SGD amounts and percentages for the selected dashboard period. Supports light and dark modes. No SQL change.
+V19-fix1: Fixed missing MEMBER_LABELS declaration in app.js, which caused "Dashboard could not load: MEMBER_LABELS is not defined". Service worker cache key ledger-shell-v19-fix1. Replace app.js and sw.js together; retain the v19 index.html and existing manifest.webmanifest. Refresh/reopen after GitHub Pages deployment.
+Deployment note: Do not commit project-specific Supabase URL or publishable key to GitHub; the app continues to request/cache them in the browser. Never expose service_role or secret keys. Verify live dashboard and recurring confirmation with test data after deployment.
