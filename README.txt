@@ -39,3 +39,18 @@ V18: Recurring payment spender is chosen at confirmation (Joint, L or F), not at
 V19: Replaced spender breakdown bars with a responsive doughnut-style pie chart showing L, F, Joint, SGD amounts and percentages for the selected dashboard period. Supports light and dark modes. No SQL change.
 V19-fix1: Fixed missing MEMBER_LABELS declaration in app.js, which caused "Dashboard could not load: MEMBER_LABELS is not defined". Service worker cache key ledger-shell-v19-fix1. Replace app.js and sw.js together; retain the v19 index.html and existing manifest.webmanifest. Refresh/reopen after GitHub Pages deployment.
 Deployment note: Do not commit project-specific Supabase URL or publishable key to GitHub; the app continues to request/cache them in the browser. Never expose service_role or secret keys. Verify live dashboard and recurring confirmation with test data after deployment.
+
+V22 secure transaction editing:
+Applies transaction editing through public.ledger_edit_transaction only. Transactions gain edit_version and successful edits write public.transaction_edit_audit atomically. The RPC requires household membership, preserves created_by and household_id, validates categories, spenders and conversions, and rejects stale edit versions.
+
+Function change log:
+- V22 public.ledger_edit_transaction: new SECURITY DEFINER RPC for atomic, audited household transaction edits.
+- public.transaction_edit_audit: new read-only authenticated audit history table.
+
+SQL migration: sql/v22_edit_transaction.sql
+SQL rollback: sql/v22_rollback.sql
+Database tests: sql/v22_database_tests.sql
+Audit documentation: docs/v22_transaction_editing.md
+Security checklist: docs/v22_security_checklist.md
+
+Rollback intentionally preserves transaction_edit_audit and edit_version. It removes the editing RPC and audit remain read-only history; it does not delete financial or audit records.

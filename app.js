@@ -1,4 +1,62 @@
 const $=id=>document.getElementById(id);let db,user,household,categories=[],records=[],recovery=false,rateDate=null,rateMode='automatic',fetchSequence=0;
+let editingTransaction=null,editRateDate=null,editRateMode='automatic',editFetchSequence=0;
+
+function ensureCsvHelper(){
+ if(window.HouseholdCSV)return Promise.resolve(window.HouseholdCSV);
+ return new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src='csv.js';
+  script.onload=()=>resolve(window.HouseholdCSV);
+  script.onerror=()=>reject(Error('Could not load CSV protection.'));
+  document.head.append(script);
+ });
+}
+
+function buildEditDialog(){
+ if($('editTransaction'))return;
+ const style=document.createElement('style');
+ style.textContent='dialog.edit-dialog{width:min(680px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:0;border-radius:16px;padding:18px;box-sizing:border-box}dialog.edit-dialog::backdrop{background:#0b1f19b8}.edit-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}.edit-actions button{margin:0}#editStatus,#editFxStatus{white-space:pre-wrap}';
+ document.head.append(style);
+ const dialog=document.createElement('dialog');dialog.id='editTransaction';dialog.className='edit-dialog';dialog.setAttribute('aria-labelledby','editTitle');
+ const title=document.createElement('h2');title.id='editTitle';title.textContent='Edit transaction';dialog.append(title);
+ const status=document.createElement('p');status.id='editStatus';status.className='muted';status.setAttribute('role','status');dialog.append(status);
+ function field(labelText,id,type='text',options){
+  const label=document.createElement('label');label.htmlFor=id;label.textContent=labelText;
+  const control=document.createElement(type==='select'?'select':'input');control.id=id;
+  if(type==='number'){control.type='number';control.min='0.01';control.step='0.01';control.inputMode='decimal'}
+  if(type==='date'){control.type='date'}
+  if(type==='select'&&(options||[]).forEach){for(const [value,text] of options){const option=document.createElement('option');option.value=value;option.textContent=text;control.append(option)}}
+  label.append(control);dialog.append(label);return control;
+ }
+ field('Transaction date','editDate','date');
+ const editType=field('Type','editType','select',[['expense','Expense'],['income','Income']]);
+ field('Original amount','editAmount','number');
+ const editCurrency=field('Currency','editCurrency','select',[['SGD','SGD'],['USD','USD'],['MYR','MYR'],['EUR','EUR'],['GBP','GBP'],['JPY','JPY'],['AUD','AUD'],['HKD','HKD'],['CNY','CNY'],['THB','THB'],['IDR','IDR'],['INR','INR'],['KRW','KRW'],['CHF','CHF'],['CAD','CAD'],['NZD','NZD']]);
+ const editRate=field('Exchange rate: 1 unit = SGD','editRate','number');editRate.step='0.00000001';editRate.min='0.00000001';
+ const fx=document.createElement('small');fx.id='editFxStatus';fx.setAttribute('role','status');dialog.append(fx);
+ const preview=document.createElement('div');preview.className='preview';const converted=document.createElement('strong');converted.id='editConverted';converted.textContent='SGD 0.00';const rateDate=document.createElement('small');rateDate.id='editRateDate';preview.append(converted,rateDate);dialog.append(preview);
+ const editCategory=field('Category','editCategory','select',[]);
+ field('Spender','editSpender','select',[['26d55422-18c6-4d9e-8ab2-1ea5d0b9b864','L'],['9aa9f45b-01ea-478e-ad1b-c0f1b5cf5da4','F'],['joint','Joint']]);
+ const editDescription=field('Description','editDescription','text');editDescription.maxLength=200;
+ const actions=document.createElement('div');actions.className='edit-actions';
+ const save=document.createElement('button');save.id='editSave';save.type='button';save.textContent='Save changes';
+ const cancel=document.createElement('button');cancel.id='editCancel';cancel.type='button';cancel.className='secondary';cancel.textContent='Cancel';
+ actions.append(save,cancel);dialog.append(actions);document.body.append(dialog);
+ editType.onchange=()=>renderEditCategories();
+ editCurrency.onchange=loadEditRate;
+ $('editDate').onchange=loadEditRate;
+ $('editAmount').oninput=updateEditPreview;
+ editRate.oninput=()=>{
+  ++editFetchSequence;
+  const rate=Number(editRate.value);
+  if(!editRate.value||!Number.isFinite(rate)||rate<=0){editRateDate=null;$('editFxStatus').textContent='Enter a positive exchange rate.'}
+  else if($('editDate').value&&$('editDate').value<=today()){editRateDate=$('editDate').value;editRateMode='manual';$('editFxStatus').textContent='Manual rate entered.'}
+  updateEditPreview();
+ };
+ cancel.onclick=()=>{editingTransaction=null;dialog.close()};
+ save.onclick=saveEditedTransaction;
+}
+buildEditDialog();
 const msg=s=>$('notice').textContent=s;const show=(id,on)=>$(id).classList.toggle('hidden',!on);const screen=id=>['login','request','newpass','app','history'].forEach(k=>show(k,k===id));
 const today=()=>{const d=new Date(),offset=d.getTimezoneOffset();return new Date(d.getTime()-offset*60000).toISOString().slice(0,10)};
 $('date').value=today();$('date').max=today();$('url').value=localStorage.getItem('sbUrl')||'';$('key').value=localStorage.getItem('sbPublishable')||'';
@@ -42,8 +100,140 @@ async function loadRate(){
 $('currency').onchange=loadRate;$('date').onchange=loadRate;$('amount').oninput=updatePreview;
 $('rate').oninput=()=>{fetchSequence++;const r=Number($('rate').value);if(!$('rate').value||!Number.isFinite(r)||r<=0){rateDate=null;$('fxStatus').textContent='Enter a positive exchange rate.'}else if($('date').value&&$('date').value<=today()){rateDate=$('date').value;rateMode='manual';$('fxStatus').textContent='Manual rate entered. Check the original amount and SGD preview.'}updatePreview()};
 $('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const selectedSpender=$('spender').value;const joint=selectedSpender==='joint';if(!joint&&!Object.hasOwn(MEMBER_LABELS,selectedSpender))throw Error('Select L, F or Joint.');const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:selectedSpender,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();await loadDashboard();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
-async function refresh(){const {data,error}=await db.from('transactions').select('date,type,amount,currency,amount_sgd,exchange_rate,rate_date,category_id,spender_type,description').eq('household_id',household).order('date',{ascending:false}).limit(100);if(error)throw error;records=data||[];$('items').replaceChildren(...records.map(r=>{const a=document.createElement('article');a.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${r.spender_type} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})`;return a}))}
-$('export').onclick=()=>{const cols=['date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','description'];const csv=[cols.join(','),...records.map(r=>cols.map(k=>'"'+String(r[k]??'').replaceAll('"','""')+'"').join(','))].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='household-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+async function refresh(){const {data,error}=await db.from('transactions').select('id,date,type,amount,currency,amount_sgd,exchange_rate,rate_date,category_id,spender,spender_type,description,created_by,edit_version').eq('household_id',household).order('date',{ascending:false}).limit(100);if(error)throw error;records=data||[];$('items').replaceChildren(...records.map(r=>{const a=document.createElement('article');const line=document.createElement('p');line.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${r.spender_type} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})`;const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.className='secondary';edit.onclick=()=>openEditTransaction(r);a.append(line,edit);return a}))}
+$('export').onclick=async()=>{try{const cols=['date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','description'];const csvApi=await ensureCsvHelper();const csv=csvApi.toCsv(cols,records);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='household-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}catch(e){msg('CSV export failed: '+e.message)}};
+
+function renderEditCategories(){
+ if(!$('editCategory'))return;
+ const list=categories.filter(c=>c.type===$('editType').value);
+ $('editCategory').replaceChildren(...list.map(c=>{
+  const option=document.createElement('option');option.value=c.id;option.textContent=c.name;return option;
+ }));
+}
+
+function updateEditPreview(){
+ const amountText=$('editAmount').value.trim(),rateText=$('editRate').value.trim();
+ const amount=Number(amountText),rate=Number(rateText),date=$('editDate').value;
+ const valid=amountText!==''&&rateText!==''&&Number.isFinite(amount)&&amount>0&&Number.isFinite(rate)&&rate>0&&!!editRateDate&&!!date&&date<=today();
+ const total=amount*rate;
+ $('editConverted').textContent=valid&&Number.isFinite(total)?'SGD '+money(Math.round((total+Number.EPSILON)*100)/100):'SGD —';
+ $('editRateDate').textContent=editRateDate?'Rate date: '+editRateDate+(editRateMode==='manual'?' (manual rate)':' (reference rate)'):'';
+ $('editSave').disabled=!valid||!$('editCategory').value;
+}
+
+async function loadEditRate(){
+ const seq=++editFetchSequence;editRateDate=null;$('editRate').value='';$('editSave').disabled=true;
+ const date=$('editDate').value,currency=$('editCurrency').value;
+ if(!date||date>today()){$('editFxStatus').textContent='Choose a transaction date on or before today.';updateEditPreview();return}
+ if(currency==='SGD'){
+  $('editRate').value='1';editRateDate=date;editRateMode='automatic';
+  $('editFxStatus').textContent='SGD transaction: no conversion required.';
+  updateEditPreview();return;
+ }
+ editRateMode='automatic';$('editFxStatus').textContent='Retrieving '+currency+' to SGD rate…';updateEditPreview();
+ try{
+  const url=new URL('https://api.frankfurter.dev/v2/rate/'+encodeURIComponent(currency)+'/SGD');
+  url.searchParams.set('date',date);
+  const response=await fetch(url,{cache:'no-store'});
+  if(!response.ok)throw Error('Exchange-rate service returned HTTP '+response.status);
+  const row=await response.json();
+  if(row.base!==currency||row.quote!=='SGD'||!(Number(row.rate)>0)||!/^\d{4}-\d{2}-\d{2}$/.test(row.date)||row.date>date)throw Error('No suitable historical SGD rate returned');
+  if(seq!==editFetchSequence)return;
+  $('editRate').value=String(row.rate);editRateDate=row.date;
+  $('editFxStatus').textContent='Rate loaded for '+row.date+'. You can override it with your bank rate.';
+  updateEditPreview();
+ }catch(e){
+  if(seq!==editFetchSequence)return;
+  $('editFxStatus').textContent='Automatic rate unavailable ('+e.message+'). Enter a manual rate below.';
+  updateEditPreview();
+ }
+}
+
+function openEditTransaction(record){
+ editingTransaction=record;
+ $('editDate').max=today();
+ $('editDate').value=record.date||today();
+ $('editType').value=record.type;
+ renderEditCategories();
+ $('editCategory').value=record.category_id;
+ $('editAmount').value=record.amount;
+ $('editCurrency').value=record.currency||'SGD';
+ $('editDescription').value=record.description||'';
+ $('editSpender').value=record.spender_type==='joint'?'joint':(record.spender||'joint');
+ $('editStatus').textContent='Review the values carefully before saving.';
+ $('editTransaction').showModal();
+ editFetchSequence++;
+ if((record.currency||'SGD')==='SGD'){
+  $('editRate').value='1';
+  editRateDate=record.date||today();
+  editRateMode='automatic';
+  $('editFxStatus').textContent='SGD transaction: no conversion required.';
+ }else{
+  $('editRate').value=String(record.exchange_rate||'');
+  editRateDate=record.rate_date||null;
+  editRateMode='manual';
+  $('editFxStatus').textContent=editRateDate?'Existing conversion retained. Change date or currency to retrieve a different rate.':'Enter a valid historical or manual exchange rate.';
+ }
+ updateEditPreview();
+}
+
+async function saveEditedTransaction(){
+ if(!editingTransaction)return;
+ const amount=Number($('editAmount').value),rate=Number($('editRate').value);
+ const date=$('editDate').value,currency=$('editCurrency').value;
+ if(!(amount>0)||!Number.isFinite(rate)||rate<=0||!date||date>today()||!$('editCategory').value){
+  $('editStatus').textContent='Enter a valid date, amount, currency, rate and category.';
+  return;
+ }
+ if(currency==='SGD'&&(rate!==1||editRateDate!==date)){
+  $('editStatus').textContent='For SGD, the exchange rate must be 1 and the rate date must equal the transaction date.';
+  return;
+ }
+ if(currency!=='SGD'&&(!editRateDate||editRateDate>date)){
+  $('editStatus').textContent='Enter or retrieve a valid historical exchange rate.';
+  return;
+ }
+ const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;
+ if(!Number.isFinite(amountSGD)||amountSGD<=0){
+  $('editStatus').textContent='The converted SGD amount must be positive.';
+  return;
+ }
+ if(!window.confirm('Save changes to this transaction? This edit will be recorded in the audit history.'))return;
+ $('editSave').disabled=true;
+ try{
+  const spender=$('editSpender').value;
+  const spenderId=spender==='joint'?null:spender;
+  if(spenderId&&!Object.hasOwn(MEMBER_LABELS,spenderId))throw Error('Select L, F or Joint.');
+  const args={
+   p_transaction_id:editingTransaction.id,
+   p_date:date,
+   p_type:$('editType').value,
+   p_amount:amount,
+   p_currency:currency,
+   p_exchange_rate:currency==='SGD'?1:rate,
+   p_rate_date:currency==='SGD'?date:editRateDate,
+   p_category_id:$('editCategory').value,
+   p_description:$('editDescription').value||null,
+   p_spender_id:spenderId,
+   p_expected_edit_version:Number(editingTransaction.edit_version||0)
+  };
+  const {error}=await db.rpc('ledger_edit_transaction',args);
+  if(error)throw error;
+  $('editTransaction').close();
+  editingTransaction=null;
+  await refresh();
+  await loadDashboard();
+  msg('Transaction updated. Audit history recorded.');
+ }catch(e){
+  $('editStatus').textContent='Save failed: '+e.message;
+  if(/changed since|stale|reload/i.test(e.message)){
+   await refresh();
+   $('editStatus').textContent='The transaction changed after the form opened. It was reloaded; reopen it to retry.';
+  }
+ }finally{
+  updateEditPreview();
+ }
+}
 $('signout').onclick=async()=>{await db.auth.signOut();show('app',false);show('history',false);show('recurring',false);show('pending',false);show('tabs',false);show('dashboard',false);screen('login');msg('Signed out.')};if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // Recurring schedule creation and read-only review. Confirmation requires audited server-side function.

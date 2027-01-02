@@ -12,3 +12,7 @@ credentials.json
 
 .DS_Store
 *.log
+
+*.sql
+sql/
+supabase/
