@@ -19,6 +19,11 @@ test('Travel header toggle opens or deactivates Travel Mode',()=>{
   assert.match(app,/clearActiveTrip\(\)/);
 });
 
+test('Travel activation removes hidden and tab-hidden state',()=>{
+  assert.match(app,/show\(id,id===name\)/);
+  assert.match(app,/show\('travel',true\)/);
+});
+
 test('History export can be filtered by trip',()=>{
   assert.match(index,/id="historyTrip"/);
   assert.match(app,/trip==='everyday'/);

@@ -32,6 +32,7 @@ async function ready(u){
  categories=c||[];
  show('login',false);show('request',false);show('newpass',false);
  show('app',true);show('history',true);show('recurring',true);show('pending',true);
+ show('travel',true);
  show('tabs',true);show('dashboard',true);show('headerSignout',true);show('headerTravel',true);
  openLinkedTab('dashboard');
  $('identity').textContent=u.email;
@@ -315,7 +316,7 @@ $('tripCreate').onclick=async()=>{
  }catch(e){$('travelStatus').textContent='Could not save trip: '+e.message}
  finally{$('tripCreate').disabled=false}
 };
-$('openTravel').onclick=()=>activateTab('travel');
+$('openTravel').onclick=()=>{activateTab('travel');loadTrips()};
 
 // Transaction editing: rebuild category choices when type changes and preserve
 // the transaction's creator and household through the server-side RPC.
@@ -421,7 +422,10 @@ $('rStart').value=today();
 $('rSave').onclick=async()=>{try{if(!db||!household)throw Error('Sign in first.');const amount=Number($('rAmount').value),start=$('rStart').value,end=$('rEnd').value;if(!(amount>0)||!start||!$('rCategory').value||end&&end<start)throw Error('Check amount, category and dates.');const row={household_id:household,created_by:user.id,type:$('rType').value,amount,category_id:$('rCategory').value,currency:$('rCurrency').value,frequency:$('rFrequency').value,start_date:start,next_run_date:start,end_date:end||null,description:$('rDescription').value.trim()||null};const {error}=await db.from('recurring_transactions').insert(row);if(error)throw error;$('rDescription').value='';$('rStatus').textContent='Recurring schedule created. No transaction was posted.';await loadRecurring()}catch(e){$('rStatus').textContent='Could not create schedule: '+e.message}};
 let editingRule=null;
 function activateTab(name){
- for(const id of ['dashboard','app','pending','recurring','travel','history'])$(id).classList.toggle('tab-hidden',id!==name);
+ for(const id of ['dashboard','app','pending','recurring','travel','history']){
+  $(id).classList.toggle('tab-hidden',id!==name);
+  show(id,id===name);
+ }
  for(const b of document.querySelectorAll('#tabs button')){b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-pressed',String(b.dataset.tab===name))}
  if(name==='app')prepareFreshTransactionForm();
  window.scrollTo(0,0);
