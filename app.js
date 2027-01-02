@@ -5,6 +5,7 @@ const $=id=>document.getElementById(id);
 let db,user,household,categories=[],records=[],trips=[],activeTripId=null,authKey=null,recovery=false;
 let rateDate=null,rateMode='automatic',fetchSequence=0;
 let editingTransaction=null,editRateDate=null,editRateMode='automatic',editFetchSequence=0;
+let transactionFormDirty=false;
 
 // UI helpers show or hide sections and write status messages safely.
 const msg=s=>$('notice').textContent=s;
@@ -31,7 +32,7 @@ async function ready(u){
  categories=c||[];
  show('login',false);show('request',false);show('newpass',false);
  show('app',true);show('history',true);show('recurring',true);show('pending',true);
- show('tabs',true);show('dashboard',true);show('headerSignout',true);
+ show('tabs',true);show('dashboard',true);show('headerSignout',true);show('headerTravel',true);
  openLinkedTab('dashboard');
  $('identity').textContent=u.email;
  renderCategories();
@@ -112,7 +113,7 @@ $('save').onclick=async()=>{
    currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate,trip_id:tripId
   });
   if(error)throw error;
-  $('amount').value='';$('description').value='';
+  $('amount').value='';$('description').value='';transactionFormDirty=false;
   updatePreview();await refresh();await loadDashboard();
   msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.');
  }catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}
@@ -124,8 +125,8 @@ const historyColumns=['id','date','type','amount','currency','exchange_rate','ra
 function historySpender(row){return row.spender_type==='joint'?'Joint':(MEMBER_LABELS[row.spender]||'Unknown')}
 function tripName(tripId){return trips.find(t=>t.id===tripId)?.name||''}
 function filteredHistory(){
- const text=$('historySearch').value.trim().toLowerCase(),who=$('historySpender').value,from=$('historyFrom').value,to=$('historyTo').value;
- return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r),tripName(r.trip_id)].some(v=>String(v||'').toLowerCase().includes(text))))
+ const text=$('historySearch').value.trim().toLowerCase(),who=$('historySpender').value,trip=$('historyTrip')?.value||'',from=$('historyFrom').value,to=$('historyTo').value;
+ return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!trip||(trip==='everyday'?r.trip_id==null:r.trip_id===trip))&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r),tripName(r.trip_id)].some(v=>String(v||'').toLowerCase().includes(text))))
   .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
 }
 function renderHistory(){
@@ -144,7 +145,7 @@ function renderHistory(){
 }
 async function loadHistoryAll(force=false){if(!db||!household||historyLoading)return;if(historyLoaded&&!force){renderHistory();return}historyLoading=true;$('historyStatus').textContent='Loading all household transactions…';try{const all=[];let offset=0;while(true){const {data,error}=await db.from('transactions').select(historyColumns.join(',')).eq('household_id',household).order('date',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);if(error)throw error;const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;if(offset>=100000)throw Error('Export safety limit reached (100,000 records). Contact support for a server-side export.')}historyRows=all;historyLoaded=true;renderHistory()}catch(e){$('historyStatus').textContent='Could not load history: '+e.message}finally{historyLoading=false}}
 async function refresh(){historyLoaded=false;if(!document.getElementById('history').classList.contains('tab-hidden'))await loadHistoryAll(true)}
-for(const id of ['historySearch','historySpender','historyFrom','historyTo'])$(id).addEventListener(id==='historySearch'?'input':'change',()=>{if(historyLoaded)renderHistory()});
+for(const id of ['historySearch','historySpender','historyTrip','historyFrom','historyTo'])$(id).addEventListener(id==='historySearch'?'input':'change',()=>{if(historyLoaded)renderHistory()});
 $('historyReload').onclick=()=>loadHistoryAll(true);
 $('historyExpand').onclick=()=>{historyExpanded=!historyExpanded;renderHistory()};
 // Spreadsheet-oriented CSV protection. Apply to EVERY cell before CSV quoting.
@@ -171,6 +172,15 @@ function travelStorageKey(){
  return 'household-ledger:travel:'+location.origin+':'+household+':'+user.id;
 }
 function clearActiveTrip(){activeTripId=null;const key=travelStorageKey();if(key)localStorage.removeItem(key)}
+function updateHeaderTravel(){
+ const active=trips.find(t=>t.id===activeTripId&&!t.archived_at);
+ const button=$('headerTravel');
+ if(!button)return;
+ button.textContent=active?'Travel: '+active.name:'Travel: Off';
+ button.classList.toggle('active',!!active);
+ button.setAttribute('aria-pressed',String(!!active));
+ button.title=active?'Deactivate Travel Mode':'Open Travel Mode';
+}
 function updateTransactionTripSelection(){
  if(! $('transactionTrip'))return;
  const options=[['','No trip']];
@@ -185,6 +195,24 @@ function updateTransactionTripSelection(){
  $('transactionTrip').disabled=$('type').value==='income';
  if($('type').value==='income')$('transactionTrip').value='';
 }
+function prepareFreshTransactionForm(){
+ if(transactionFormDirty)return;
+ if($('type').value==='expense'){
+  const active=trips.find(t=>t.id===activeTripId&&!t.archived_at);
+  if(active){
+   $('transactionTrip').value=active.id;
+   $('currency').value=active.default_currency||'SGD';
+   loadRate();
+  }
+ }
+ for(const id of ['type','date','amount','currency','category','transactionTrip','spender','description']){
+  const control=$(id);
+  if(!control)continue;
+  control.addEventListener(control.tagName==='SELECT'||control.type==='date'?'change':'input',()=>{
+   transactionFormDirty=true;
+  });
+ }
+}
 async function loadTrips(){
  if(!db||!household)return;
  const {data,error}=await db.from('trips').select('id,household_id,name,destination,start_date,end_date,default_currency,created_by,created_at,archived_at').eq('household_id',household).order('created_at',{ascending:false});
@@ -196,6 +224,20 @@ async function loadTrips(){
  else{activeTripId=null;if(key)localStorage.removeItem(key)}
  renderTrips();
  updateTransactionTripSelection();
+ updateHeaderTravel();
+ populateHistoryTripFilter();
+}
+function populateHistoryTripFilter(){
+ const select=$('historyTrip');
+ if(!select)return;
+ const previous=select.value;
+ const options=[['','All trips'],['everyday','Everyday only']];
+ for(const trip of trips)options.push([trip.id,trip.name+(trip.archived_at?' · Archived':'')]);
+ select.replaceChildren(...options.map(([value,label])=>{
+  const option=document.createElement('option');option.value=value;option.textContent=label;return option;
+ }));
+ if(options.some(([value])=>value===previous))select.value=previous;
+ if(historyLoaded)renderHistory();
 }
 function renderTrips(){
  $('tripList').replaceChildren();
@@ -204,7 +246,7 @@ function renderTrips(){
  if(active){
   const p=document.createElement('p');p.textContent='Active: '+active.name+(active.destination?' · '+active.destination:'');
   const deactivate=document.createElement('button');deactivate.type='button';deactivate.className='secondary';deactivate.textContent='Deactivate Travel Mode';
-  deactivate.onclick=()=>{clearActiveTrip();renderTrips();updateTransactionTripSelection();$('travelStatus').textContent='Travel Mode deactivated.'};
+  deactivate.onclick=()=>{clearActiveTrip();renderTrips();updateTransactionTripSelection();updateHeaderTravel();$('travelStatus').textContent='Travel Mode deactivated.'};
   $('activeTripBox').append(p,deactivate);
  }else{
   const p=document.createElement('p');p.className='muted';p.textContent='No trip active.';$('activeTripBox').append(p);
@@ -216,14 +258,14 @@ function renderTrips(){
   if(!trip.archived_at){
    const activate=document.createElement('button');activate.type='button';activate.textContent=activeTripId===trip.id?'Active':'Activate Travel Mode';
    activate.disabled=activeTripId===trip.id;
-   activate.onclick=()=>{activeTripId=trip.id;const key=travelStorageKey();if(key)localStorage.setItem(key,trip.id);renderTrips();updateTransactionTripSelection();$('type').value==='expense'&&$('transactionTrip')&&($('transactionTrip').value=trip.id);$('currency').value=trip.default_currency;loadRate();$('travelStatus').textContent='Travel Mode active: '+trip.name};
+   activate.onclick=()=>{activeTripId=trip.id;const key=travelStorageKey();if(key)localStorage.setItem(key,trip.id);renderTrips();updateTransactionTripSelection();updateHeaderTravel();if($('type').value==='expense'){$('currency').value=trip.default_currency;loadRate()}$('travelStatus').textContent='Travel Mode active: '+trip.name};
    card.append(activate);
   }
   const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Edit';
   edit.onclick=()=>{$('tripName').value=trip.name;$('tripDestination').value=trip.destination||'';$('tripStart').value=trip.start_date||'';$('tripEnd').value=trip.end_date||'';$('tripCurrency').value=trip.default_currency||'SGD';editingTripId=trip.id;$('tripCreate').textContent='Save trip changes';$('tripCancel')?.classList.remove('hidden')||null;$('tripName').focus()};
   card.append(edit);
   const view=document.createElement('button');view.type='button';view.className='secondary';view.textContent='Open trip dashboard';view.onclick=()=>openTripDashboard(trip);card.append(view);
-  if(!trip.archived_at){const archive=document.createElement('button');archive.type='button';archive.className='secondary';archive.textContent='Archive';archive.onclick=async()=>{if(!window.confirm('Archive this trip? Existing trip transactions and history will be preserved.'))return;const {error}=await db.rpc('ledger_archive_trip',{p_trip_id:trip.id});if(error){$('travelStatus').textContent=error.message;return}if(activeTripId===trip.id)clearActiveTrip();await loadTrips();$('travelStatus').textContent='Trip archived.'};card.append(archive)}
+  if(!trip.archived_at){const archive=document.createElement('button');archive.type='button';archive.className='secondary';archive.textContent='Archive';archive.onclick=async()=>{if(!window.confirm('Archive this trip? Existing trip transactions and history will be preserved.'))return;const {error}=await db.rpc('ledger_archive_trip',{p_trip_id:trip.id});if(error){$('travelStatus').textContent=error.message;return}if(activeTripId===trip.id)clearActiveTrip();await loadTrips();updateHeaderTravel();$('travelStatus').textContent='Trip archived.'};card.append(archive)}
   $('tripList').append(card);
  }
 }
@@ -357,7 +399,19 @@ $('editSave').onclick=async()=>{
 // authKey is the library's own default storage name, set explicitly so the saved login can be removed here.
 function forgetSavedLogin(){for(const k of Object.keys(localStorage))if(k===authKey||k.startsWith(authKey+'-'))localStorage.removeItem(k)}
 function takeSignOutNote(){const note=sessionStorage.getItem('signOutNote');sessionStorage.removeItem('signOutNote');return note}
-$('headerSignout').onclick=async()=>{$('headerSignout').disabled=true;show('headerSignout',false);clearActiveTrip();msg('Signing out…');let revoked=false;try{const {error}=await Promise.race([db.auth.signOut(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Timed out')),5000))]);revoked=!error}catch{}forgetSavedLogin();sessionStorage.setItem('signOutNote',revoked?'Signed out.':'Signed out on this device. Supabase could not be reached, so other devices may still be signed in.');location.reload()};
+$('headerSignout').onclick=async()=>{$('headerSignout').disabled=true;show('headerSignout',false);show('headerTravel',false);clearActiveTrip();msg('Signing out…');let revoked=false;try{const {error}=await Promise.race([db.auth.signOut(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Timed out')),5000))]);revoked=!error}catch{}forgetSavedLogin();sessionStorage.setItem('signOutNote',revoked?'Signed out.':'Signed out on this device. Supabase could not be reached, so other devices may still be signed in.');location.reload()};
+$('headerTravel').onclick=()=>{
+ if(activeTripId){
+  clearActiveTrip();
+  renderTrips();
+  updateTransactionTripSelection();
+  updateHeaderTravel();
+  $('travelStatus').textContent='Travel Mode deactivated.';
+ }else{
+  activateTab('travel');
+  loadTrips();
+ }
+};
 if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // Recurring schedule creation and read-only review. Confirmation requires audited server-side function.
@@ -369,6 +423,7 @@ let editingRule=null;
 function activateTab(name){
  for(const id of ['dashboard','app','pending','recurring','travel','history'])$(id).classList.toggle('tab-hidden',id!==name);
  for(const b of document.querySelectorAll('#tabs button')){b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-pressed',String(b.dataset.tab===name))}
+ if(name==='app')prepareFreshTransactionForm();
  window.scrollTo(0,0);
 }
 // Links such as .../finance-tracker/#add open a tab directly (used by the phone widget). The link is cleared once used.

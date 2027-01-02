@@ -12,6 +12,26 @@ test('history refresh includes edit identity and version',()=>{
   assert.match(app,/const historyColumns=\['id','date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','spender','created_by','description','edit_version','trip_id'\]/);
 });
 
+test('Travel header toggle opens or deactivates Travel Mode',()=>{
+  assert.match(index,/id="headerTravel"/);
+  assert.match(app,/\$\(.*headerTravel.*onclick/);
+  assert.match(app,/activateTab\('travel'\)/);
+  assert.match(app,/clearActiveTrip\(\)/);
+});
+
+test('History export can be filtered by trip',()=>{
+  assert.match(index,/id="historyTrip"/);
+  assert.match(app,/trip==='everyday'/);
+  assert.match(app,/r\.trip_id===trip/);
+  assert.match(app,/populateHistoryTripFilter/);
+});
+
+test('active trip sets expense currency on fresh transaction forms',()=>{
+  assert.match(app,/function prepareFreshTransactionForm/);
+  assert.match(app,/active\.default_currency/);
+  assert.match(app,/\$\(.*currency.*\)\.value=active\.default_currency/);
+});
+
 test('history Edit control opens the edit dialog',()=>{
   assert.match(app,/edit\.textContent='Edit'/);
   assert.match(app,/edit\.setAttribute\('aria-label','Edit transaction on '/);
