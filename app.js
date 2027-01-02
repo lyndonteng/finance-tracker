@@ -1,6 +1,17 @@
-const $=id=>document.getElementById(id);let db,user,household,categories=[],records=[],authKey=null,recovery=false,rateDate=null,rateMode='automatic',fetchSequence=0;
+// Shared DOM helpers and application state.
+// These variables hold the active Supabase client, authenticated user,
+// household context, category data, history records and exchange-rate state.
+const $=id=>document.getElementById(id);
+let db,user,household,categories=[],records=[],authKey=null,recovery=false;
+let rateDate=null,rateMode='automatic',fetchSequence=0;
 let editingTransaction=null,editRateDate=null,editRateMode='automatic',editFetchSequence=0;
-const msg=s=>$('notice').textContent=s;const show=(id,on)=>$(id).classList.toggle('hidden',!on);const screen=id=>['login','request','newpass','app','history'].forEach(k=>show(k,k===id));
+
+// UI helpers show or hide sections and write status messages safely.
+const msg=s=>$('notice').textContent=s;
+const show=(id,on)=>$(id).classList.toggle('hidden',!on);
+const screen=id=>['login','request','newpass','app','history'].forEach(k=>show(k,k===id));
+
+// Return today's local date in the YYYY-MM-DD format used by date inputs.
 const today=()=>{const d=new Date(),offset=d.getTimezoneOffset();return new Date(d.getTime()-offset*60000).toISOString().slice(0,10)};
 $('date').value=today();$('date').max=today();$('url').value=localStorage.getItem('sbUrl')||'';$('key').value=localStorage.getItem('sbPublishable')||'';
 $('connect').onclick=async()=>{try{const url=$('url').value.trim(),key=$('key').value.trim();if(!/^https:\/\//.test(url)||!key||key.startsWith('sb_secret_'))throw Error('Enter your HTTPS project URL and publishable key only.');authKey='sb-'+new URL(url).hostname.split('.')[0]+'-auth-token';db=window.supabase.createClient(url,key,{auth:{storageKey:authKey}});localStorage.setItem('sbUrl',url);localStorage.setItem('sbPublishable',key);show('setup',false);screen('login');db.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;screen('newpass');msg('Recovery link accepted. Set your new password.')}});const {data:{user:u}}=await db.auth.getUser();if(u&&!recovery){if(location.hash.includes('type=recovery')){recovery=true;screen('newpass')}else await ready(u)}else if(!recovery)msg(takeSignOutNote()||'Connected. Sign in or request a password reset.')}catch(e){msg(e.message)}};
@@ -8,8 +19,10 @@ $('signin').onclick=async()=>{try{const {data,error}=await db.auth.signInWithPas
 $('forgot').onclick=()=>{$('resetEmail').value=$('email').value;screen('request');msg('')};$('back').onclick=()=>{screen('login');msg('')};
 $('sendReset').onclick=async()=>{try{const email=$('resetEmail').value.trim();if(!email)throw Error('Enter your email address.');const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;msg('If eligible, a reset email was requested. Check inbox and spam; avoid repeated requests.')}catch(e){msg('Reset request failed: '+e.message)}};
 $('setPassword').onclick=async()=>{try{const p=$('newPassword').value;if(p.length<12)throw Error('Use at least 12 characters.');if(p!==$('confirmPassword').value)throw Error('Passwords do not match.');const {data:{session}}=await db.auth.getSession();if(!session)throw Error('Recovery session missing or expired.');const {error}=await db.auth.updateUser({password:p});if(error)throw error;recovery=false;$('newPassword').value='';$('confirmPassword').value='';await db.auth.signOut();history.replaceState(null,'',location.pathname);screen('login');msg('Password updated. Sign in with your new password.')}catch(e){msg('Could not update password: '+e.message)}};
-async function ready(u){user=u;const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);if(me)throw me;if(m?.length!==1)throw Error('Expected exactly one household membership.');household=m[0].household_id;const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');if(ce)throw ce;categories=c||[];show('login',false);show('request',false);show('newpass',false);show('app',true);show('history',true);show('recurring',true);show('pending',true);show('tabs',true);show('dashboard',true);openLinkedTab('dashboard');$('identity').textContent=u.email;renderCategories();await refresh();await loadRate();renderRecurringCategories();await loadRecurring();await loadPending();await loadDashboard();show('tabs',true);msg('Signed in. Choose a date, currency and amount.')}
+// Authentication: verify household membership and initialize signed-in sections.
+async function ready(u){user=u;const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);if(me)throw me;if(m?.length!==1)throw Error('Expected exactly one household membership.');household=m[0].household_id;const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');if(ce)throw ce;categories=c||[];show('login',false);show('request',false);show('newpass',false);show('app',true);show('history',true);show('recurring',true);show('pending',true);show('tabs',true);show('dashboard',true);show('headerSignout',true);openLinkedTab('dashboard');$('identity').textContent=u.email;renderCategories();await refresh();await loadRate();renderRecurringCategories();await loadRecurring();await loadPending();await loadDashboard();show('tabs',true);msg('Signed in. Choose a date, currency and amount.')}
 function renderCategories(){const c=categories.filter(x=>x.type===$('type').value);const previous=$('category').value;$('category').replaceChildren(...c.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.name;return o}));if(c.some(x=>x.id===previous))$('category').value=previous;else if($('type').value==='expense'){const preferred=c.find(x=>x.name.trim().toLowerCase()==='2f.eating out');if(preferred)$('category').value=preferred.id}updatePreview()}$('type').onchange=renderCategories;
+// Household member IDs map to short labels used throughout the interface.
 const MEMBER_LABELS=Object.freeze({'26d55422-18c6-4d9e-8ab2-1ea5d0b9b864':'L','9aa9f45b-01ea-478e-ad1b-c0f1b5cf5da4':'F'});
 const money=n=>Number(n).toLocaleString('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2});
 function updatePreview(){
@@ -21,6 +34,7 @@ function updatePreview(){
  $('rateDate').textContent=rateDate?'Rate date: '+rateDate+(rateMode==='manual'?' (manual rate)':' (reference rate)'):'';
  $('save').disabled=!valid||!Number.isFinite(total)||total<=0||!$('category').value;
 }
+// Currency conversion: retrieve a historical Frankfurter rate or prepare manual entry.
 async function loadRate(){
  const seq=++fetchSequence;rateDate=null;$('rate').value='';$('save').disabled=true;
  const date=$('date').value,currency=$('currency').value;
@@ -43,15 +57,31 @@ async function loadRate(){
 $('currency').onchange=loadRate;$('date').onchange=loadRate;$('amount').oninput=updatePreview;
 $('rate').oninput=()=>{fetchSequence++;const r=Number($('rate').value);if(!$('rate').value||!Number.isFinite(r)||r<=0){rateDate=null;$('fxStatus').textContent='Enter a positive exchange rate.'}else if($('date').value&&$('date').value<=today()){rateDate=$('date').value;rateMode='manual';$('fxStatus').textContent='Manual rate entered. Check the original amount and SGD preview.'}updatePreview()};
 $('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const selectedSpender=$('spender').value;const joint=selectedSpender==='joint';if(!joint&&!Object.hasOwn(MEMBER_LABELS,selectedSpender))throw Error('Select L, F or Joint.');const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:selectedSpender,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();await loadDashboard();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
-let historyRows=[],historyLoaded=false,historyLoading=false;
+// History: full results are loaded in pages, filtered in the browser, and displayed
+// with a five-row default and an explicit expand/collapse control.
+let historyRows=[],historyLoaded=false,historyLoading=false,historyExpanded=false;
 const historyColumns=['id','date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','spender','created_by','description','edit_version'];
 function historySpender(row){return row.spender_type==='joint'?'Joint':(MEMBER_LABELS[row.spender]||'Unknown')}
-function filteredHistory(){const text=$('historySearch').value.trim().toLowerCase(),who=$('historySpender').value,from=$('historyFrom').value,to=$('historyTo').value;return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r)].some(v=>String(v||'').toLowerCase().includes(text))))}
-function renderHistory(){const rows=filteredHistory(),host=$('items');host.replaceChildren();$('historyStatus').textContent=rows.length+' matching transactions of '+historyRows.length+' loaded.';for(const r of rows.slice(0,200)){const a=document.createElement('article');const line=document.createElement('p');line.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${historySpender(r)} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})${r.description?' · '+r.description:''}`;const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.className='secondary';edit.setAttribute('aria-label','Edit transaction on '+r.date);edit.onclick=()=>openEditTransaction(r);a.append(line,edit);host.append(a)}if(rows.length>200){const p=document.createElement('p');p.className='muted';p.textContent='Showing first 200 matches on screen. Export CSV to include every matching transaction.';host.append(p)}}
-async function loadHistoryAll(force=false){if(!db||!household||historyLoading)return;if(historyLoaded&&!force){renderHistory();return}historyLoading=true;$('historyStatus').textContent='Loading all household transactions…';try{const all=[];let offset=0;while(true){const {data,error}=await db.from('transactions').select(historyColumns.join(',')).eq('household_id',household).order('id',{ascending:true}).range(offset,offset+499);if(error)throw error;const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;if(offset>=100000)throw Error('Export safety limit reached (100,000 records). Contact support for a server-side export.')}historyRows=all;historyLoaded=true;renderHistory()}catch(e){$('historyStatus').textContent='Could not load history: '+e.message}finally{historyLoading=false}}
+function filteredHistory(){const text=$('historySearch').value.trim().toLowerCase(),who=$('historySpender').value,from=$('historyFrom').value,to=$('historyTo').value;return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r)].some(v=>String(v||'').toLowerCase().includes(text)))).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')))}
+function renderHistory(){
+ const rows=filteredHistory(),host=$('items');host.replaceChildren();
+ const visible=historyExpanded?rows.slice(0,200):rows.slice(0,5);
+ $('historyStatus').textContent=rows.length+' matching transactions of '+historyRows.length+' loaded.';
+ for(const r of visible){
+  const a=document.createElement('article');const line=document.createElement('p');
+  line.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${historySpender(r)} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})${r.description?' · '+r.description:''}`;
+  const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.className='secondary';edit.setAttribute('aria-label','Edit transaction on '+r.date);edit.onclick=()=>openEditTransaction(r);a.append(line,edit);host.append(a);
+ }
+ const expand=$('historyExpand');
+ if(rows.length<=5){expand.classList.add('hidden')}
+ else{expand.classList.remove('hidden');expand.textContent=historyExpanded?'Show 5 most recent':'Show all matching transactions';expand.setAttribute('aria-expanded',String(historyExpanded))}
+ if(historyExpanded&&rows.length>200){const p=document.createElement('p');p.className='muted';p.textContent='Showing first 200 matches on screen. Export CSV to include every matching transaction.';host.append(p)}
+}
+async function loadHistoryAll(force=false){if(!db||!household||historyLoading)return;if(historyLoaded&&!force){renderHistory();return}historyLoading=true;$('historyStatus').textContent='Loading all household transactions…';try{const all=[];let offset=0;while(true){const {data,error}=await db.from('transactions').select(historyColumns.join(',')).eq('household_id',household).order('date',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);if(error)throw error;const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;if(offset>=100000)throw Error('Export safety limit reached (100,000 records). Contact support for a server-side export.')}historyRows=all;historyLoaded=true;renderHistory()}catch(e){$('historyStatus').textContent='Could not load history: '+e.message}finally{historyLoading=false}}
 async function refresh(){historyLoaded=false;if(!document.getElementById('history').classList.contains('tab-hidden'))await loadHistoryAll(true)}
 for(const id of ['historySearch','historySpender','historyFrom','historyTo'])$(id).addEventListener(id==='historySearch'?'input':'change',()=>{if(historyLoaded)renderHistory()});
 $('historyReload').onclick=()=>loadHistoryAll(true);
+$('historyExpand').onclick=()=>{historyExpanded=!historyExpanded;renderHistory()};
 // Spreadsheet-oriented CSV protection. Apply to EVERY cell before CSV quoting.
 // Prefix a tab inside the quoted field when a value could be parsed as a formula.
 function csvSafeCell(value){
@@ -62,6 +92,8 @@ function csvSafeCell(value){
  return '"'+text.replaceAll('"','""')+'"';
 }
 $('export').onclick=async()=>{if(!historyLoaded)await loadHistoryAll();if(!historyLoaded)return;const rows=filteredHistory();const csv=[historyColumns.join(','),...rows.map(r=>historyColumns.map(k=>csvSafeCell(r[k])).join(','))].join('\r\n');const a=document.createElement('a');const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download='household-transactions-filtered.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)};
+// Transaction editing: rebuild category choices when type changes and preserve
+// the transaction's creator and household through the server-side RPC.
 function renderEditCategories(){
  const list=categories.filter(c=>c.type===$('editType').value);
  $('editCategory').replaceChildren(...list.map(c=>{
@@ -128,7 +160,7 @@ $('editSave').onclick=async()=>{
 // authKey is the library's own default storage name, set explicitly so the saved login can be removed here.
 function forgetSavedLogin(){for(const k of Object.keys(localStorage))if(k===authKey||k.startsWith(authKey+'-'))localStorage.removeItem(k)}
 function takeSignOutNote(){const note=sessionStorage.getItem('signOutNote');sessionStorage.removeItem('signOutNote');return note}
-$('signout').onclick=async()=>{$('signout').disabled=true;msg('Signing out…');let revoked=false;try{const {error}=await Promise.race([db.auth.signOut(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Timed out')),5000))]);revoked=!error}catch{}forgetSavedLogin();sessionStorage.setItem('signOutNote',revoked?'Signed out.':'Signed out on this device. Supabase could not be reached, so other devices may still be signed in.');location.reload()};
+$('headerSignout').onclick=async()=>{$('headerSignout').disabled=true;show('headerSignout',false);msg('Signing out…');let revoked=false;try{const {error}=await Promise.race([db.auth.signOut(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Timed out')),5000))]);revoked=!error}catch{}forgetSavedLogin();sessionStorage.setItem('signOutNote',revoked?'Signed out.':'Signed out on this device. Supabase could not be reached, so other devices may still be signed in.');location.reload()};
 if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // Recurring schedule creation and read-only review. Confirmation requires audited server-side function.

@@ -2,6 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {sanitizeCsvCell,toCsv}=require('../csv.js');
 
+// Formula operators must never reach a spreadsheet as executable expressions.
 test('neutralizes formula operators',()=>{
   for(const value of ['=SUM(A1:A2)','+SUM(A1:A2)','-10','@name']) {
     assert.equal(sanitizeCsvCell(value),"'"+value);
