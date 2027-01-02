@@ -25,6 +25,7 @@ $('setPassword').onclick=async()=>{try{const p=$('newPassword').value;if(p.lengt
 // Authentication: verify household membership and initialize signed-in sections.
 async function ready(u){
  user=u;
+ $('spender').value=defaultSpenderId();
  const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);
  if(me)throw me;
  if(m?.length!==1)throw Error('Expected exactly one household membership.');
@@ -66,6 +67,7 @@ function renderCategories(){
 $('type').onchange=renderCategories;
 // Household member IDs map to short labels used throughout the interface.
 const MEMBER_LABELS=Object.freeze({'26d55422-18c6-4d9e-8ab2-1ea5d0b9b864':'L','9aa9f45b-01ea-478e-ad1b-c0f1b5cf5da4':'F'});
+function defaultSpenderId(){return user&&Object.hasOwn(MEMBER_LABELS,user.id)?user.id:'joint'}
 const money=n=>Number(n).toLocaleString('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2});
 function updatePreview(){
  const amountText=$('amount').value.trim(),rateText=$('rate').value.trim();
@@ -97,6 +99,39 @@ async function loadRate(){
  }catch(e){if(seq!==fetchSequence)return;$('fxStatus').textContent='Automatic rate unavailable ('+e.message+'). Enter a manual rate below.';updatePreview()}
 }
 $('currency').onchange=loadRate;$('date').onchange=loadRate;$('amount').oninput=updatePreview;
+function setupAmountCalculator(){
+ const trigger=document.createElement('button');trigger.type='button';trigger.className='secondary';trigger.textContent='Calculator';trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-controls','amountCalculator');
+ $('amount').closest('label').after(trigger);
+ const dialog=$('amountCalculator'),expression=$('calculatorExpression'),result=$('calculatorResult'),status=$('calculatorStatus'),use=$('calculatorUse');
+ function evaluate(){
+  try{
+   const value=calculateExpression(expression.value);
+   expression.dataset.result=String(value);result.value=String(value);result.textContent=String(value);status.textContent='Result ready.';use.disabled=value<=0;
+  }catch(error){
+   delete expression.dataset.result;result.value='';result.textContent='';status.textContent=error.message;use.disabled=true;
+  }
+ }
+ trigger.onclick=()=>{expression.value=$('amount').value;delete expression.dataset.result;result.value='';result.textContent='';status.textContent='Enter a calculation, then choose =.';use.disabled=true;dialog.showModal();expression.focus()};
+ expression.addEventListener('input',()=>{delete expression.dataset.result;result.value='';result.textContent='';status.textContent='Enter a calculation, then choose =.';use.disabled=true});
+ expression.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();evaluate()}});
+ $('calculatorKeys').addEventListener('click',event=>{
+  const key=event.target.closest('button');if(!key)return;
+  const action=key.dataset.calculatorAction;
+  if(action==='clear')expression.value='';
+  else if(action==='backspace')expression.value=expression.value.slice(0,-1);
+  else if(action==='evaluate'){evaluate();return}
+  else expression.value+=key.dataset.calculatorKey||'';
+  expression.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ use.onclick=()=>{
+  const value=Number(expression.dataset.result);
+  if(!Number.isFinite(value)||value<=0)return;
+  $('amount').value=String(value);transactionFormDirty=true;
+  $('amount').dispatchEvent(new Event('input',{bubbles:true}));dialog.close();$('amount').focus();
+ };
+ $('calculatorCancel').onclick=()=>dialog.close();
+}
+setupAmountCalculator();
 $('rate').oninput=()=>{fetchSequence++;const r=Number($('rate').value);if(!$('rate').value||!Number.isFinite(r)||r<=0){rateDate=null;$('fxStatus').textContent='Enter a positive exchange rate.'}else if($('date').value&&$('date').value<=today()){rateDate=$('date').value;rateMode='manual';$('fxStatus').textContent='Manual rate entered. Check the original amount and SGD preview.'}updatePreview()};
 $('save').onclick=async()=>{
  try{
@@ -116,7 +151,7 @@ $('save').onclick=async()=>{
    currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate,trip_id:tripId
   });
   if(error)throw error;
-  $('amount').value='';$('description').value='';transactionFormDirty=false;
+  $('amount').value='';$('description').value='';$('spender').value=defaultSpenderId();transactionFormDirty=false;
   updatePreview();await refresh();await loadDashboard();
   msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.');
  }catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}
@@ -130,7 +165,7 @@ function tripName(tripId){return trips.find(t=>t.id===tripId)?.name||''}
 function filteredHistory(){
  const text=$('historySearch').value.trim().toLowerCase(),who=$('historySpender').value,trip=$('historyTrip')?.value||'',from=$('historyFrom').value,to=$('historyTo').value;
  return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!trip||(trip==='everyday'?r.trip_id==null:r.trip_id===trip))&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r),tripName(r.trip_id)].some(v=>String(v||'').toLowerCase().includes(text))))
-  .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||''))||String(b.id||'').localeCompare(String(a.id||'')));
 }
 function renderHistory(){
  const rows=filteredHistory(),host=$('items');host.replaceChildren();
@@ -146,7 +181,7 @@ function renderHistory(){
  else{expand.classList.remove('hidden');expand.textContent=historyExpanded?'Show 5 most recent':'Show all matching transactions';expand.setAttribute('aria-expanded',String(historyExpanded))}
  if(historyExpanded&&rows.length>200){const p=document.createElement('p');p.className='muted';p.textContent='Showing first 200 matches on screen. Export CSV to include every matching transaction.';host.append(p)}
 }
-async function loadHistoryAll(force=false){if(!db||!household||historyLoading)return;if(historyLoaded&&!force){renderHistory();return}historyLoading=true;$('historyStatus').textContent='Loading all household transactions…';try{const all=[];let offset=0;while(true){const {data,error}=await db.from('transactions').select(historyColumns.join(',')).eq('household_id',household).order('date',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);if(error)throw error;const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;if(offset>=100000)throw Error('Export safety limit reached (100,000 records). Contact support for a server-side export.')}historyRows=all;historyLoaded=true;renderHistory()}catch(e){$('historyStatus').textContent='Could not load history: '+e.message}finally{historyLoading=false}}
+async function loadHistoryAll(force=false){if(!db||!household||historyLoading)return;if(historyLoaded&&!force){renderHistory();return}historyLoading=true;$('historyStatus').textContent='Loading all household transactions…';try{const all=[];let offset=0;while(true){const {data,error}=await db.from('transactions').select([...historyColumns,'created_at'].join(',')).eq('household_id',household).order('date',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);if(error)throw error;const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;if(offset>=100000)throw Error('Export safety limit reached (100,000 records). Contact support for a server-side export.')}historyRows=all;historyLoaded=true;renderHistory()}catch(e){$('historyStatus').textContent='Could not load history: '+e.message}finally{historyLoading=false}}
 async function refresh(){historyLoaded=false;if(!document.getElementById('history').classList.contains('tab-hidden'))await loadHistoryAll(true)}
 for(const id of ['historySearch','historySpender','historyTrip','historyFrom','historyTo'])$(id).addEventListener(id==='historySearch'?'input':'change',()=>{if(historyLoaded)renderHistory()});
 $('historyReload').onclick=()=>loadHistoryAll(true);
@@ -217,6 +252,7 @@ function updateTransactionTripSelection(){
 }
 function prepareFreshTransactionForm(){
  if(transactionFormDirty)return;
+ $('spender').value=defaultSpenderId();
  if($('type').value==='expense'){
   const active=trips.find(t=>t.id===activeTripId&&!t.archived_at);
   if(active){

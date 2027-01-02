@@ -2,6 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const calculateExpression=require('../calculator.js');
 
 const app=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 const index=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
@@ -10,6 +11,25 @@ const sw=fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8');
 // History must expose transaction identity and optimistic edit version data.
 test('history refresh includes edit identity and version',()=>{
   assert.match(app,/const historyColumns=\['id','date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','spender','created_by','description','edit_version','trip_id'\]/);
+});
+
+test('history is newest-first with creation-time tie breaking',()=>{
+  assert.match(app,/select\(\[\.\.\.historyColumns,'created_at'\]\.join\(','\)\)/);
+  assert.match(app,/order\('date',\{ascending:false\}\)\.order\('created_at',\{ascending:false\}\)\.order\('id',\{ascending:false\}\)/);
+  assert.match(app,/String\(b\.created_at\|\|''\).*String\(b\.id\|\|''\)/);
+});
+
+test('new entries default spender to the logged-in user',()=>{
+  assert.match(app,/function defaultSpenderId\(\)\{return user&&Object\.hasOwn\(MEMBER_LABELS,user\.id\)\?user\.id:'joint'\}/);
+  assert.match(app,/user=u;\s*\$\('spender'\)\.value=defaultSpenderId\(\)/);
+  assert.match(app,/\$\('spender'\)\.value=defaultSpenderId\(\);transactionFormDirty=false/);
+});
+
+test('calculator handles precedence, parentheses and invalid arithmetic safely',()=>{
+  assert.equal(calculateExpression('1.25 + 2 * (3 - 1)'),5.25);
+  assert.equal(calculateExpression('-4 + 10 ÷ 2'),1);
+  assert.throws(()=>calculateExpression('1 / 0'),/divide by zero/);
+  assert.throws(()=>calculateExpression('1 + alert(1)'),/valid arithmetic expression|syntax/);
 });
 
 test('Travel header toggle opens or deactivates Travel Mode',()=>{
@@ -59,11 +79,15 @@ test('edit dialog is cancelable and has mobile-safe dialog markup',()=>{
 test('index loads CSV protection before application code',()=>{
   assert.match(index,/csv\.js/);
   assert.ok(index.indexOf('csv.js')<index.indexOf('app.js'));
+  assert.ok(index.indexOf('calculator.js')<index.indexOf('app.js'));
+  assert.match(index,/id="amountCalculator"/);
+  assert.match(app,/\$\('amount'\)\.closest\('label'\)\.after\(trigger\)/);
 });
 
-test('service worker caches CSV protection and current v23 shell',()=>{
-  assert.match(sw,/ledger-shell-v23/);
+test('service worker caches CSV and calculator tools in current v24 shell',()=>{
+  assert.match(sw,/ledger-shell-v24/);
   assert.match(sw,/\.\/csv\.js/);
+  assert.match(sw,/\.\/calculator\.js/);
 });
 
 test('password recovery widget deep-link behavior remains intact',()=>{

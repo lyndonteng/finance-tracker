@@ -65,6 +65,9 @@ header main{position:relative;display:flex;align-items:center;justify-content:sp
 @media(max-width:620px){#headerIdentity p{display:none}.header-actions{gap:4px}.header-signout,.header-travel{padding:8px 7px;font-size:.78rem}.header-travel{max-width:105px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 dialog.edit-dialog{width:min(680px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:0;border-radius:16px;padding:18px;box-sizing:border-box}
 dialog.edit-dialog::backdrop{background:#0b1f19b8}
+.calculator-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.calculator-grid button{margin:0;min-height:44px}
+.calculator-result{display:block;min-height:1.5em;margin:8px 0;font-weight:700}
 .edit-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
 .edit-actions button{margin:0}
 #editStatus,#editFxStatus{white-space:pre-wrap}
@@ -114,4 +117,18 @@ dialog.edit-dialog::backdrop{background:#0b1f19b8}
 <label for="editDescription">Description<input id="editDescription" type="text" maxlength="200"></label>
 <div class="edit-actions"><button id="editSave" type="button">Save changes</button><button id="editCancel" type="button" class="secondary">Cancel</button></div>
 </dialog>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="csv.js"></script><script src="app.js"></script></body></html>
+<dialog id="amountCalculator" class="edit-dialog" aria-labelledby="calculatorTitle">
+<h2 id="calculatorTitle">Amount calculator</h2>
+<p id="calculatorStatus" class="muted" role="status">Enter a calculation, then choose =.</p>
+<label for="calculatorExpression">Calculation<input id="calculatorExpression" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 12.50 + 4.25"></label>
+<output id="calculatorResult" class="calculator-result" aria-live="polite"></output>
+<div id="calculatorKeys" class="calculator-grid">
+<button type="button" data-calculator-key="7">7</button><button type="button" data-calculator-key="8">8</button><button type="button" data-calculator-key="9">9</button><button type="button" data-calculator-key="÷" aria-label="Divide">÷</button>
+<button type="button" data-calculator-key="4">4</button><button type="button" data-calculator-key="5">5</button><button type="button" data-calculator-key="6">6</button><button type="button" data-calculator-key="×" aria-label="Multiply">×</button>
+<button type="button" data-calculator-key="1">1</button><button type="button" data-calculator-key="2">2</button><button type="button" data-calculator-key="3">3</button><button type="button" data-calculator-key="-" aria-label="Subtract">−</button>
+<button type="button" data-calculator-key="0">0</button><button type="button" data-calculator-key=".">.</button><button type="button" data-calculator-key="(">(</button><button type="button" data-calculator-key=")">)</button>
+<button type="button" data-calculator-action="clear">Clear</button><button type="button" data-calculator-action="backspace">Backspace</button><button type="button" data-calculator-key="+" aria-label="Add">+</button><button type="button" data-calculator-action="evaluate">=</button>
+</div>
+<div class="edit-actions"><button id="calculatorUse" type="button" disabled>Use result</button><button id="calculatorCancel" type="button" class="secondary">Cancel</button></div>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="csv.js"></script><script src="calculator.js"></script><script src="app.js"></script></body></html>
