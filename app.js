@@ -51,7 +51,16 @@ async function loadHistoryAll(force=false){if(!db||!household||historyLoading)re
 async function refresh(){historyLoaded=false;if(!document.getElementById('history').classList.contains('tab-hidden'))await loadHistoryAll(true)}
 for(const id of ['historySearch','historySpender','historyFrom','historyTo'])$(id).addEventListener(id==='historySearch'?'input':'change',()=>{if(historyLoaded)renderHistory()});
 $('historyReload').onclick=()=>loadHistoryAll(true);
-$('export').onclick=async()=>{if(!historyLoaded)await loadHistoryAll();if(!historyLoaded)return;const rows=filteredHistory();const csv=[historyColumns.join(','),...rows.map(r=>historyColumns.map(k=>'"'+String(r[k]??'').replaceAll('"','""')+'"').join(','))].join('\r\n');const a=document.createElement('a');const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download='household-transactions-filtered.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)};
+// Spreadsheet-oriented CSV protection. Apply to EVERY cell before CSV quoting.
+// Prefix a tab inside the quoted field when a value could be parsed as a formula.
+function csvSafeCell(value){
+ const raw=String(value??'');
+ const dangerous=/^[\s\u0000-\u001f\u007f\u00a0\u2000-\u200b\u2028\u2029\ufeff]*[=+\-@\uff1d\uff0b\uff0d\uff20]/u.test(raw)
+  || /^[\t\r\n]/.test(raw);
+ const text=dangerous?'\t'+raw:raw;
+ return '"'+text.replaceAll('"','""')+'"';
+}
+$('export').onclick=async()=>{if(!historyLoaded)await loadHistoryAll();if(!historyLoaded)return;const rows=filteredHistory();const csv=[historyColumns.join(','),...rows.map(r=>historyColumns.map(k=>csvSafeCell(r[k])).join(','))].join('\r\n');const a=document.createElement('a');const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download='household-transactions-filtered.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)};
 $('signout').onclick=async()=>{await db.auth.signOut();show('app',false);show('history',false);show('recurring',false);show('pending',false);show('tabs',false);show('dashboard',false);screen('login');msg('Signed out.')};if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // Recurring schedule creation and read-only review. Confirmation requires audited server-side function.
