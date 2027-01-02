@@ -104,7 +104,7 @@ test('persistent header sign-out is present',()=>{
 test('history defaults to five and exposes expand control',()=>{
   assert.match(index,/id="historyExpand"/);
   assert.match(app,/rows\.slice\(0,5\)/);
-  assert.match(app,/historyExpanded\?'Show 5 most recent':'Show all matching transactions'/);
+  assert.match(app,/historyExpanded\?'Show only 5 most recent':'Show more than 5'/);
 });
 
 test('Travel Mode UI and trip controls are present',()=>{

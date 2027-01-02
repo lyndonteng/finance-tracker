@@ -178,7 +178,7 @@ function renderHistory(){
  }
  const expand=$('historyExpand');
  if(rows.length<=5){expand.classList.add('hidden')}
- else{expand.classList.remove('hidden');expand.textContent=historyExpanded?'Show 5 most recent':'Show all matching transactions';expand.setAttribute('aria-expanded',String(historyExpanded))}
+ else{expand.classList.remove('hidden');expand.textContent=historyExpanded?'Show only 5 most recent':'Show more than 5';expand.setAttribute('aria-expanded',String(historyExpanded))}
  if(historyExpanded&&rows.length>200){const p=document.createElement('p');p.className='muted';p.textContent='Showing first 200 matches on screen. Export CSV to include every matching transaction.';host.append(p)}
 }
 async function loadHistoryAll(force=false){if(!db||!household||historyLoading)return;if(historyLoaded&&!force){renderHistory();return}historyLoading=true;$('historyStatus').textContent='Loading all household transactions…';try{const all=[];let offset=0;while(true){const {data,error}=await db.from('transactions').select([...historyColumns,'created_at'].join(',')).eq('household_id',household).order('date',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);if(error)throw error;const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;if(offset>=100000)throw Error('Export safety limit reached (100,000 records). Contact support for a server-side export.')}historyRows=all;historyLoaded=true;renderHistory()}catch(e){$('historyStatus').textContent='Could not load history: '+e.message}finally{historyLoading=false}}
