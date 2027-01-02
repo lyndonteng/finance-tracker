@@ -2,14 +2,14 @@
 // These variables hold the active Supabase client, authenticated user,
 // household context, category data, history records and exchange-rate state.
 const $=id=>document.getElementById(id);
-let db,user,household,categories=[],records=[],authKey=null,recovery=false;
+let db,user,household,categories=[],records=[],trips=[],activeTripId=null,authKey=null,recovery=false;
 let rateDate=null,rateMode='automatic',fetchSequence=0;
 let editingTransaction=null,editRateDate=null,editRateMode='automatic',editFetchSequence=0;
 
 // UI helpers show or hide sections and write status messages safely.
 const msg=s=>$('notice').textContent=s;
 const show=(id,on)=>$(id).classList.toggle('hidden',!on);
-const screen=id=>['login','request','newpass','app','history'].forEach(k=>show(k,k===id));
+const screen=id=>['login','request','newpass','app','history','travel','dashboard','pending','recurring'].forEach(k=>show(k,k===id));
 
 // Return today's local date in the YYYY-MM-DD format used by date inputs.
 const today=()=>{const d=new Date(),offset=d.getTimezoneOffset();return new Date(d.getTime()-offset*60000).toISOString().slice(0,10)};
@@ -20,8 +20,46 @@ $('forgot').onclick=()=>{$('resetEmail').value=$('email').value;screen('request'
 $('sendReset').onclick=async()=>{try{const email=$('resetEmail').value.trim();if(!email)throw Error('Enter your email address.');const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;msg('If eligible, a reset email was requested. Check inbox and spam; avoid repeated requests.')}catch(e){msg('Reset request failed: '+e.message)}};
 $('setPassword').onclick=async()=>{try{const p=$('newPassword').value;if(p.length<12)throw Error('Use at least 12 characters.');if(p!==$('confirmPassword').value)throw Error('Passwords do not match.');const {data:{session}}=await db.auth.getSession();if(!session)throw Error('Recovery session missing or expired.');const {error}=await db.auth.updateUser({password:p});if(error)throw error;recovery=false;$('newPassword').value='';$('confirmPassword').value='';await db.auth.signOut();history.replaceState(null,'',location.pathname);screen('login');msg('Password updated. Sign in with your new password.')}catch(e){msg('Could not update password: '+e.message)}};
 // Authentication: verify household membership and initialize signed-in sections.
-async function ready(u){user=u;const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);if(me)throw me;if(m?.length!==1)throw Error('Expected exactly one household membership.');household=m[0].household_id;const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');if(ce)throw ce;categories=c||[];show('login',false);show('request',false);show('newpass',false);show('app',true);show('history',true);show('recurring',true);show('pending',true);show('tabs',true);show('dashboard',true);show('headerSignout',true);openLinkedTab('dashboard');$('identity').textContent=u.email;renderCategories();await refresh();await loadRate();renderRecurringCategories();await loadRecurring();await loadPending();await loadDashboard();show('tabs',true);msg('Signed in. Choose a date, currency and amount.')}
-function renderCategories(){const c=categories.filter(x=>x.type===$('type').value);const previous=$('category').value;$('category').replaceChildren(...c.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.name;return o}));if(c.some(x=>x.id===previous))$('category').value=previous;else if($('type').value==='expense'){const preferred=c.find(x=>x.name.trim().toLowerCase()==='2f.eating out');if(preferred)$('category').value=preferred.id}updatePreview()}$('type').onchange=renderCategories;
+async function ready(u){
+ user=u;
+ const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);
+ if(me)throw me;
+ if(m?.length!==1)throw Error('Expected exactly one household membership.');
+ household=m[0].household_id;
+ const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');
+ if(ce)throw ce;
+ categories=c||[];
+ show('login',false);show('request',false);show('newpass',false);
+ show('app',true);show('history',true);show('recurring',true);show('pending',true);
+ show('tabs',true);show('dashboard',true);show('headerSignout',true);
+ openLinkedTab('dashboard');
+ $('identity').textContent=u.email;
+ renderCategories();
+ await loadTrips();
+ await refresh();
+ await loadRate();
+ renderRecurringCategories();
+ await loadRecurring();
+ await loadPending();
+ await loadDashboard();
+ show('tabs',true);
+ msg('Signed in. Choose a date, currency and amount.');
+}
+function renderCategories(){
+ const c=categories.filter(x=>x.type===$('type').value);
+ const previous=$('category').value;
+ $('category').replaceChildren(...c.map(x=>{
+  const o=document.createElement('option');o.value=x.id;o.textContent=x.name;return o;
+ }));
+ if(c.some(x=>x.id===previous))$('category').value=previous;
+ else if($('type').value==='expense'){
+  const preferred=c.find(x=>x.name.trim().toLowerCase()==='2f.eating out');
+  if(preferred)$('category').value=preferred.id;
+ }
+ updateTransactionTripSelection();
+ updatePreview();
+}
+$('type').onchange=renderCategories;
 // Household member IDs map to short labels used throughout the interface.
 const MEMBER_LABELS=Object.freeze({'26d55422-18c6-4d9e-8ab2-1ea5d0b9b864':'L','9aa9f45b-01ea-478e-ad1b-c0f1b5cf5da4':'F'});
 const money=n=>Number(n).toLocaleString('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -56,20 +94,47 @@ async function loadRate(){
 }
 $('currency').onchange=loadRate;$('date').onchange=loadRate;$('amount').oninput=updatePreview;
 $('rate').oninput=()=>{fetchSequence++;const r=Number($('rate').value);if(!$('rate').value||!Number.isFinite(r)||r<=0){rateDate=null;$('fxStatus').textContent='Enter a positive exchange rate.'}else if($('date').value&&$('date').value<=today()){rateDate=$('date').value;rateMode='manual';$('fxStatus').textContent='Manual rate entered. Check the original amount and SGD preview.'}updatePreview()};
-$('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const selectedSpender=$('spender').value;const joint=selectedSpender==='joint';if(!joint&&!Object.hasOwn(MEMBER_LABELS,selectedSpender))throw Error('Select L, F or Joint.');const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:selectedSpender,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();await loadDashboard();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
+$('save').onclick=async()=>{
+ try{
+  const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;
+  if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');
+  const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;
+  if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');
+  $('save').disabled=true;
+  const selectedSpender=$('spender').value;
+  const joint=selectedSpender==='joint';
+  if(!joint&&!Object.hasOwn(MEMBER_LABELS,selectedSpender))throw Error('Select L, F or Joint.');
+  const tripId=$('type').value==='expense'?($('transactionTrip').value||null):null;
+  const {error}=await db.from('transactions').insert({
+   household_id:household,date,type:$('type').value,amount,category_id:$('category').value,
+   description:$('description').value||null,created_by:user.id,
+   spender:joint?null:selectedSpender,spender_type:joint?'joint':'individual',
+   currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate,trip_id:tripId
+  });
+  if(error)throw error;
+  $('amount').value='';$('description').value='';
+  updatePreview();await refresh();await loadDashboard();
+  msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.');
+ }catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}
+};
 // History: full results are loaded in pages, filtered in the browser, and displayed
 // with a five-row default and an explicit expand/collapse control.
 let historyRows=[],historyLoaded=false,historyLoading=false,historyExpanded=false;
-const historyColumns=['id','date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','spender','created_by','description','edit_version'];
+const historyColumns=['id','date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','spender','created_by','description','edit_version','trip_id'];
 function historySpender(row){return row.spender_type==='joint'?'Joint':(MEMBER_LABELS[row.spender]||'Unknown')}
-function filteredHistory(){const text=$('historySearch').value.trim().toLowerCase(),who=$('historySpender').value,from=$('historyFrom').value,to=$('historyTo').value;return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r)].some(v=>String(v||'').toLowerCase().includes(text)))).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')))}
+function tripName(tripId){return trips.find(t=>t.id===tripId)?.name||''}
+function filteredHistory(){
+ const text=$('historySearch').value.trim().toLowerCase(),who=$('historySpender').value,from=$('historyFrom').value,to=$('historyTo').value;
+ return historyRows.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!who||historySpender(r)===who)&&(!text||[r.description,r.date,r.currency,r.type,categories.find(c=>c.id===r.category_id)?.name,historySpender(r),tripName(r.trip_id)].some(v=>String(v||'').toLowerCase().includes(text))))
+  .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
+}
 function renderHistory(){
  const rows=filteredHistory(),host=$('items');host.replaceChildren();
  const visible=historyExpanded?rows.slice(0,200):rows.slice(0,5);
  $('historyStatus').textContent=rows.length+' matching transactions of '+historyRows.length+' loaded.';
  for(const r of visible){
   const a=document.createElement('article');const line=document.createElement('p');
-  line.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${historySpender(r)} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})${r.description?' · '+r.description:''}`;
+  line.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${historySpender(r)} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})${r.trip_id?' · Trip: '+(tripName(r.trip_id)||r.trip_id):''}${r.description?' · '+r.description:''}`;
   const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.className='secondary';edit.setAttribute('aria-label','Edit transaction on '+r.date);edit.onclick=()=>openEditTransaction(r);a.append(line,edit);host.append(a);
  }
  const expand=$('historyExpand');
@@ -91,7 +156,125 @@ function csvSafeCell(value){
  const text=dangerous?'\t'+raw:raw;
  return '"'+text.replaceAll('"','""')+'"';
 }
-$('export').onclick=async()=>{if(!historyLoaded)await loadHistoryAll();if(!historyLoaded)return;const rows=filteredHistory();const csv=[historyColumns.join(','),...rows.map(r=>historyColumns.map(k=>csvSafeCell(r[k])).join(','))].join('\r\n');const a=document.createElement('a');const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download='household-transactions-filtered.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)};
+$('export').onclick=async()=>{
+ if(!historyLoaded)await loadHistoryAll();
+ if(!historyLoaded)return;
+ const rows=filteredHistory();
+ const exportColumns=[...historyColumns,'trip_name'];
+ const csv=[exportColumns.join(','),...rows.map(r=>exportColumns.map(k=>csvSafeCell(k==='trip_name'?tripName(r.trip_id):r[k])).join(','))].join('\r\n');
+ const a=document.createElement('a');
+ const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download='household-transactions-filtered.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+};
+// Travel Mode: device-specific active trip scoped to project, household and user.
+function travelStorageKey(){
+ if(!db||!household||!user)return null;
+ return 'household-ledger:travel:'+location.origin+':'+household+':'+user.id;
+}
+function clearActiveTrip(){activeTripId=null;const key=travelStorageKey();if(key)localStorage.removeItem(key)}
+function updateTransactionTripSelection(){
+ if(! $('transactionTrip'))return;
+ const options=[['','No trip']];
+ for(const trip of trips.filter(t=>!t.archived_at))options.push([trip.id,trip.name]);
+ if(activeTripId&&!trips.find(t=>t.id===activeTripId&&!t.archived_at))activeTripId=null;
+ $('transactionTrip').replaceChildren(...options.map(([value,label])=>{
+  const option=document.createElement('option');option.value=value;option.textContent=label;return option;
+ }));
+ if($('type').value==='expense'&&activeTripId&&trips.find(t=>t.id===activeTripId&&!t.archived_at)){
+  $('transactionTrip').value=activeTripId;
+ }else $('transactionTrip').value='';
+ $('transactionTrip').disabled=$('type').value==='income';
+ if($('type').value==='income')$('transactionTrip').value='';
+}
+async function loadTrips(){
+ if(!db||!household)return;
+ const {data,error}=await db.from('trips').select('id,household_id,name,destination,start_date,end_date,default_currency,created_by,created_at,archived_at').eq('household_id',household).order('created_at',{ascending:false});
+ if(error){$('travelStatus').textContent='Could not load trips: '+error.message;return}
+ trips=data||[];
+ const key=travelStorageKey();
+ const saved=key?localStorage.getItem(key):null;
+ if(saved&&trips.find(t=>t.id===saved&&!t.archived_at))activeTripId=saved;
+ else{activeTripId=null;if(key)localStorage.removeItem(key)}
+ renderTrips();
+ updateTransactionTripSelection();
+}
+function renderTrips(){
+ $('tripList').replaceChildren();
+ const active=trips.find(t=>t.id===activeTripId&&!t.archived_at);
+ $('activeTripBox').replaceChildren();
+ if(active){
+  const p=document.createElement('p');p.textContent='Active: '+active.name+(active.destination?' · '+active.destination:'');
+  const deactivate=document.createElement('button');deactivate.type='button';deactivate.className='secondary';deactivate.textContent='Deactivate Travel Mode';
+  deactivate.onclick=()=>{clearActiveTrip();renderTrips();updateTransactionTripSelection();$('travelStatus').textContent='Travel Mode deactivated.'};
+  $('activeTripBox').append(p,deactivate);
+ }else{
+  const p=document.createElement('p');p.className='muted';p.textContent='No trip active.';$('activeTripBox').append(p);
+ }
+ for(const trip of trips){
+  const card=document.createElement('article');
+  const title=document.createElement('strong');title.textContent=trip.name+(trip.archived_at?' · Archived':'');card.append(title);
+  const detail=document.createElement('p');detail.textContent=(trip.destination||'No destination')+' · '+(trip.start_date||'No start')+' to '+(trip.end_date||'No end')+' · '+trip.default_currency;card.append(detail);
+  if(!trip.archived_at){
+   const activate=document.createElement('button');activate.type='button';activate.textContent=activeTripId===trip.id?'Active':'Activate Travel Mode';
+   activate.disabled=activeTripId===trip.id;
+   activate.onclick=()=>{activeTripId=trip.id;const key=travelStorageKey();if(key)localStorage.setItem(key,trip.id);renderTrips();updateTransactionTripSelection();$('type').value==='expense'&&$('transactionTrip')&&($('transactionTrip').value=trip.id);$('currency').value=trip.default_currency;loadRate();$('travelStatus').textContent='Travel Mode active: '+trip.name};
+   card.append(activate);
+  }
+  const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Edit';
+  edit.onclick=()=>{$('tripName').value=trip.name;$('tripDestination').value=trip.destination||'';$('tripStart').value=trip.start_date||'';$('tripEnd').value=trip.end_date||'';$('tripCurrency').value=trip.default_currency||'SGD';editingTripId=trip.id;$('tripCreate').textContent='Save trip changes';$('tripCancel')?.classList.remove('hidden')||null;$('tripName').focus()};
+  card.append(edit);
+  const view=document.createElement('button');view.type='button';view.className='secondary';view.textContent='Open trip dashboard';view.onclick=()=>openTripDashboard(trip);card.append(view);
+  if(!trip.archived_at){const archive=document.createElement('button');archive.type='button';archive.className='secondary';archive.textContent='Archive';archive.onclick=async()=>{if(!window.confirm('Archive this trip? Existing trip transactions and history will be preserved.'))return;const {error}=await db.rpc('ledger_archive_trip',{p_trip_id:trip.id});if(error){$('travelStatus').textContent=error.message;return}if(activeTripId===trip.id)clearActiveTrip();await loadTrips();$('travelStatus').textContent='Trip archived.'};card.append(archive)}
+  $('tripList').append(card);
+ }
+}
+async function openTripDashboard(trip){
+  const box=$('tripDashboard');box.classList.remove('hidden');box.replaceChildren();
+  const title=document.createElement('h3');title.textContent=trip.name+' trip report';box.append(title);
+  if(trip.destination){const destination=document.createElement('p');destination.textContent=trip.destination;box.append(destination)}
+  if(trip.start_date||trip.end_date){const dates=document.createElement('p');dates.textContent=(trip.start_date||'Start not set')+' to '+(trip.end_date||'End not set');box.append(dates)}
+  const status=document.createElement('p');status.className='muted';status.textContent='Loading trip transactions…';box.append(status);
+  try{
+   const all=[];let offset=0;
+   while(true){
+    const {data,error}=await db.from('transactions').select('id,date,type,amount,currency,amount_sgd,category_id,spender_type,spender,description,trip_id').eq('household_id',household).eq('trip_id',trip.id).order('date',{ascending:false}).range(offset,offset+499);
+    if(error)throw error;
+    const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;if(offset>=10000)throw Error('Trip report safety limit reached.');
+   }
+   let total=0;const spenders=new Map([['L',0],['F',0],['Joint',0]]),categoriesMap=new Map();
+   for(const r of all){if(r.type!=='expense')continue;const amount=Number(r.amount_sgd);if(!Number.isFinite(amount)||amount<0)throw Error('Invalid trip SGD amount');total+=amount;const who=r.spender_type==='joint'?'Joint':(MEMBER_LABELS[r.spender]||'Unknown individual');spenders.set(who,(spenders.get(who)||0)+amount);const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';categoriesMap.set(name,(categoriesMap.get(name)||0)+amount)}
+   status.textContent='Stored-SGD trip total';
+   const totalRow=document.createElement('p');totalRow.textContent='Total expenses: '+sgd(total);box.append(totalRow);
+   for(const [label,amount] of spenders){const row=document.createElement('p');row.textContent=label+': '+sgd(amount);box.append(row)}
+   for(const [name,amount] of [...categoriesMap].sort((a,b)=>b[1]-a[1])){const row=document.createElement('p');row.textContent=name+': '+sgd(amount);box.append(row)}
+   const history=document.createElement('h4');history.textContent='Trip transactions';box.append(history);
+   for(const r of all){const row=document.createElement('article');row.textContent=r.date+' · '+r.type+' · '+(categories.find(c=>c.id===r.category_id)?.name||'Other')+' · '+r.currency+' '+money(r.amount)+' (SGD '+money(r.amount_sgd)+')'+(r.description?' · '+r.description:'');box.append(row)}
+   if(!all.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='No transactions tagged with this trip.';box.append(empty)}
+   const exportTrip=document.createElement('button');exportTrip.type='button';exportTrip.className='secondary';exportTrip.textContent='Export trip CSV';
+   exportTrip.onclick=()=>{const cols=['date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','spender','created_by','description','trip_id','trip_name'];const csv=[cols.join(','),...all.map(r=>cols.map(k=>csvSafeCell(k==='trip_name'?trip.name:k==='trip_id'?trip.id:r[k])).join(','))].join('\r\n');const a=document.createElement('a');const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download='trip-'+trip.name.replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'').toLowerCase()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)};
+   box.append(exportTrip);
+  }catch(e){status.textContent='Could not load trip report: '+e.message}
+  box.scrollIntoView({behavior:'smooth'});
+}
+let editingTripId=null;
+$('tripCreate').onclick=async()=>{
+ const name=$('tripName').value.trim(),destination=$('tripDestination').value.trim(),start=$('tripStart').value||null,end=$('tripEnd').value||null,currency=$('tripCurrency').value;
+ if(!name){$('travelStatus').textContent='Enter a trip name.';return}
+ if(start&&end&&start>end){$('travelStatus').textContent='Start date must not be after end date.';return}
+ $('tripCreate').disabled=true;
+ try{
+  if(editingTripId){
+   const {error}=await db.rpc('ledger_edit_trip',{p_trip_id:editingTripId,p_name:name,p_destination:destination||null,p_start_date:start,p_end_date:end,p_default_currency:currency});
+   if(error)throw error;
+  }else{
+   const {error}=await db.rpc('ledger_create_trip',{p_name:name,p_destination:destination||null,p_start_date:start,p_end_date:end,p_default_currency:currency});
+   if(error)throw error;
+  }
+  editingTripId=null;$('tripCreate').textContent='Create trip';$('tripName').value='';$('tripDestination').value='';$('tripStart').value='';$('tripEnd').value='';$('tripCurrency').value='SGD';await loadTrips();$('travelStatus').textContent='Trip saved.';
+ }catch(e){$('travelStatus').textContent='Could not save trip: '+e.message}
+ finally{$('tripCreate').disabled=false}
+};
+$('openTravel').onclick=()=>activateTab('travel');
+
 // Transaction editing: rebuild category choices when type changes and preserve
 // the transaction's creator and household through the server-side RPC.
 function renderEditCategories(){
@@ -99,6 +282,17 @@ function renderEditCategories(){
  $('editCategory').replaceChildren(...list.map(c=>{
   const option=document.createElement('option');option.value=c.id;option.textContent=c.name;return option;
  }));
+}
+function renderEditTripOptions(selectedTripId){
+ const options=[['','No trip']];
+ for(const trip of trips.filter(t=>!t.archived_at))options.push([trip.id,trip.name]);
+ if(selectedTripId&&!trips.find(t=>t.id===selectedTripId&&!t.archived_at))options.push([selectedTripId,tripName(selectedTripId)+' (archived/existing)']);
+ $('editTrip').replaceChildren(...options.map(([value,label])=>{
+  const option=document.createElement('option');option.value=value;option.textContent=label;return option;
+ }));
+ $('editTrip').value=selectedTripId||'';
+ $('editTrip').disabled=$('editType').value==='income';
+ if($('editType').value==='income')$('editTrip').value='';
 }
 function updateEditPreview(){
  const amountText=$('editAmount').value.trim(),rateText=$('editRate').value.trim();
@@ -124,7 +318,8 @@ async function loadEditRate(){
   $('editRate').value=String(row.rate);editRateDate=row.date;$('editFxStatus').textContent='Rate loaded for '+row.date+'. You can override it with your bank rate.';updateEditPreview();
  }catch(e){if(seq!==editFetchSequence)return;$('editFxStatus').textContent='Automatic rate unavailable ('+e.message+'). Enter a manual rate below.';updateEditPreview()}
 }
-$('editType').onchange=renderEditCategories;$('editCurrency').onchange=loadEditRate;$('editDate').onchange=loadEditRate;$('editAmount').oninput=updateEditPreview;
+$('editType').onchange=()=>{renderEditCategories();if($('editType').value==='income'){$('editTrip').value='';$('editTrip').disabled=true}else{$('editTrip').disabled=false}};
+$('editCurrency').onchange=loadEditRate;$('editDate').onchange=loadEditRate;$('editAmount').oninput=updateEditPreview;
 $('editRate').oninput=()=>{
  ++editFetchSequence;const rate=Number($('editRate').value);
  if(!$('editRate').value||!Number.isFinite(rate)||rate<=0){editRateDate=null;$('editFxStatus').textContent='Enter a positive exchange rate.'}
@@ -134,6 +329,7 @@ $('editRate').oninput=()=>{
 $('editCancel').onclick=()=>{editingTransaction=null;$('editTransaction').close()};
 function openEditTransaction(record){
  editingTransaction=record;$('editDate').max=today();$('editDate').value=record.date||today();$('editType').value=record.type||'expense';renderEditCategories();$('editCategory').value=record.category_id;$('editAmount').value=record.amount;$('editCurrency').value=record.currency||'SGD';$('editDescription').value=record.description||'';$('editSpender').value=record.spender_type==='joint'?'joint':(record.spender||'joint');
+ renderEditTripOptions(record.trip_id);
  $('editStatus').textContent='Review the values carefully before saving.';
  $('editTransaction').showModal();editFetchSequence++;
  if((record.currency||'SGD')==='SGD'){$('editRate').value='1';editRateDate=record.date||today();editRateMode='automatic';$('editFxStatus').textContent='SGD transaction: no conversion required.'}
@@ -151,7 +347,8 @@ $('editSave').onclick=async()=>{
  $('editSave').disabled=true;
  try{
   const spender=$('editSpender').value,spenderId=spender==='joint'?null:spender;if(spenderId&&!Object.hasOwn(MEMBER_LABELS,spenderId))throw Error('Select L, F or Joint.');
-  const {error}=await db.rpc('ledger_edit_transaction',{p_transaction_id:editingTransaction.id,p_date:date,p_type:$('editType').value,p_amount:amount,p_currency:currency,p_exchange_rate:currency==='SGD'?1:rate,p_rate_date:currency==='SGD'?date:editRateDate,p_category_id:$('editCategory').value,p_description:$('editDescription').value||null,p_spender_id:spenderId,p_expected_edit_version:Number(editingTransaction.edit_version||0)});
+  const tripId=$('editType').value==='expense'?($('editTrip').value||null):null;
+  const {error}=await db.rpc('ledger_edit_transaction',{p_transaction_id:editingTransaction.id,p_date:date,p_type:$('editType').value,p_amount:amount,p_currency:currency,p_exchange_rate:currency==='SGD'?1:rate,p_rate_date:currency==='SGD'?date:editRateDate,p_category_id:$('editCategory').value,p_description:$('editDescription').value||null,p_spender_id:spenderId,p_trip_id:tripId,p_expected_edit_version:Number(editingTransaction.edit_version||0)});
   if(error)throw error;$('editTransaction').close();editingTransaction=null;await refresh();await loadDashboard();msg('Transaction updated. Audit history recorded.');
  }catch(e){$('editStatus').textContent='Save failed: '+e.message;if(/changed since|stale|reload/i.test(e.message)){await refresh();$('editStatus').textContent='The transaction changed after the form opened. Reloaded; reopen it to retry.'}}
  finally{$('editSave').disabled=false;updateEditPreview()}
@@ -160,7 +357,7 @@ $('editSave').onclick=async()=>{
 // authKey is the library's own default storage name, set explicitly so the saved login can be removed here.
 function forgetSavedLogin(){for(const k of Object.keys(localStorage))if(k===authKey||k.startsWith(authKey+'-'))localStorage.removeItem(k)}
 function takeSignOutNote(){const note=sessionStorage.getItem('signOutNote');sessionStorage.removeItem('signOutNote');return note}
-$('headerSignout').onclick=async()=>{$('headerSignout').disabled=true;show('headerSignout',false);msg('Signing out…');let revoked=false;try{const {error}=await Promise.race([db.auth.signOut(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Timed out')),5000))]);revoked=!error}catch{}forgetSavedLogin();sessionStorage.setItem('signOutNote',revoked?'Signed out.':'Signed out on this device. Supabase could not be reached, so other devices may still be signed in.');location.reload()};
+$('headerSignout').onclick=async()=>{$('headerSignout').disabled=true;show('headerSignout',false);clearActiveTrip();msg('Signing out…');let revoked=false;try{const {error}=await Promise.race([db.auth.signOut(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Timed out')),5000))]);revoked=!error}catch{}forgetSavedLogin();sessionStorage.setItem('signOutNote',revoked?'Signed out.':'Signed out on this device. Supabase could not be reached, so other devices may still be signed in.');location.reload()};
 if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // Recurring schedule creation and read-only review. Confirmation requires audited server-side function.
@@ -169,9 +366,13 @@ $('rType').onchange=renderRecurringCategories;
 $('rStart').value=today();
 $('rSave').onclick=async()=>{try{if(!db||!household)throw Error('Sign in first.');const amount=Number($('rAmount').value),start=$('rStart').value,end=$('rEnd').value;if(!(amount>0)||!start||!$('rCategory').value||end&&end<start)throw Error('Check amount, category and dates.');const row={household_id:household,created_by:user.id,type:$('rType').value,amount,category_id:$('rCategory').value,currency:$('rCurrency').value,frequency:$('rFrequency').value,start_date:start,next_run_date:start,end_date:end||null,description:$('rDescription').value.trim()||null};const {error}=await db.from('recurring_transactions').insert(row);if(error)throw error;$('rDescription').value='';$('rStatus').textContent='Recurring schedule created. No transaction was posted.';await loadRecurring()}catch(e){$('rStatus').textContent='Could not create schedule: '+e.message}};
 let editingRule=null;
-function activateTab(name){for(const id of ['dashboard','app','pending','recurring','history'])$(id).classList.toggle('tab-hidden',id!==name);for(const b of document.querySelectorAll('#tabs button')){b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-pressed',String(b.dataset.tab===name))}window.scrollTo(0,0)}
+function activateTab(name){
+ for(const id of ['dashboard','app','pending','recurring','travel','history'])$(id).classList.toggle('tab-hidden',id!==name);
+ for(const b of document.querySelectorAll('#tabs button')){b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-pressed',String(b.dataset.tab===name))}
+ window.scrollTo(0,0);
+}
 // Links such as .../finance-tracker/#add open a tab directly (used by the phone widget). The link is cleared once used.
-const LINKED_TABS=Object.freeze({add:'app',overview:'dashboard',pending:'pending',recurring:'recurring',history:'history'});
+const LINKED_TABS=Object.freeze({add:'app',overview:'dashboard',pending:'pending',recurring:'recurring',travel:'travel',history:'history'});
 function openLinkedTab(fallback){const key=location.hash.slice(1),linked=Object.hasOwn(LINKED_TABS,key);if(linked)window.history.replaceState(null,'',location.pathname+location.search);if(linked||fallback)activateTab(linked?LINKED_TABS[key]:fallback)}
 window.addEventListener('hashchange',()=>{if($('tabs').classList.contains('hidden'))return;openLinkedTab();if(!$('history').classList.contains('tab-hidden'))loadHistoryAll()});
 for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{activateTab(b.dataset.tab);if(b.dataset.tab==='pending')loadPending();if(b.dataset.tab==='recurring')loadRecurring();if(b.dataset.tab==='dashboard')loadDashboard();if(b.dataset.tab==='history')loadHistoryAll()};
@@ -276,6 +477,7 @@ $('dashFrom').value=today().slice(0,7)+'-01';$('dashTo').value=today();
 $('dashPeriod').onchange=()=>{show('dashCustom',$('dashPeriod').value==='custom');show('dashMonthBox',$('dashPeriod').value==='month');loadDashboard()};
 $('dashFrom').onchange=loadDashboard;$('dashTo').onchange=loadDashboard;
 $('dashView').onchange=()=>{if(window.dashboardCache)renderDashBreakdown(window.dashboardCache)};
+$('dashSpendingView').onchange=loadDashboard;
 $('dashReload').onclick=loadDashboard;
 const sgd=n=>'S$'+money(n);
 function dashRows(target,entries){const box=$(target);box.replaceChildren();if(!entries.length){const empty=document.createElement('p');empty.className='empty-note';empty.textContent='No matching transactions for this period.';box.append(empty);return}const maximum=Math.max(...entries.map(x=>x[1]),0);for(const [name,value] of entries){const row=document.createElement('div');row.className='breakdown-row';const label=document.createElement('div');label.className='breakdown-label';const left=document.createElement('span');left.textContent=name;const right=document.createElement('span');right.textContent=sgd(value);label.append(left,right);const track=document.createElement('div');track.className='bar-track';const bar=document.createElement('div');bar.className='bar-fill';bar.style.width=(maximum?Math.min(100,value/maximum*100):0)+'%';track.append(bar);row.append(label,track);box.append(row)}}
@@ -313,17 +515,38 @@ async function loadDashboard(){
  try{
   const all=[];let offset=0;
   while(true){
-   const {data,error}=await db.from('transactions').select('id,date,type,amount_sgd,category_id,spender_type,spender').eq('household_id',household).gte('date',start).lt('date',next).order('id',{ascending:true}).range(offset,offset+499);
+   const {data,error}=await db.from('transactions').select('id,date,type,amount_sgd,category_id,spender_type,spender,trip_id').eq('household_id',household).gte('date',start).lt('date',next).order('id',{ascending:true}).range(offset,offset+499);
    if(error)throw error;if(request!==dashRequest)return;
    const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;
    if(offset>=10000)throw Error('Too many transactions for the browser dashboard. Use a server-side aggregate for larger datasets.');
   }
   let income=0,expense=0;const cats=new Map(),incomeCats=new Map(),spenders=new Map([['L',0],['F',0],['Joint',0]]);
-  for(const r of all){const amount=Number(r.amount_sgd);if(!Number.isFinite(amount)||amount<0)throw Error('A transaction has an invalid SGD amount.');if(r.type==='income'){income+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';incomeCats.set(name,(incomeCats.get(name)||0)+amount)}else if(r.type==='expense'){expense+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';cats.set(name,(cats.get(name)||0)+amount);const who=r.spender_type==='joint'?'Joint':(MEMBER_LABELS[r.spender]||'Unknown individual');spenders.set(who,(spenders.get(who)||0)+amount)}}
+  const spendingView=$('dashSpendingView')?.value||'all';
+  const filtered=all.filter(r=>{
+   if(spendingView==='everyday')return r.trip_id==null;
+   if(spendingView==='travel')return r.trip_id!=null;
+   return true;
+  });
+  for(const r of filtered){
+   const amount=Number(r.amount_sgd);
+   if(!Number.isFinite(amount)||amount<0)throw Error('A transaction has an invalid SGD amount.');
+   if(r.type==='income'){
+    income+=amount;
+    const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';
+    incomeCats.set(name,(incomeCats.get(name)||0)+amount);
+   }else if(r.type==='expense'){
+    expense+=amount;
+    const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';
+    cats.set(name,(cats.get(name)||0)+amount);
+    const who=r.spender_type==='joint'?'Joint':(MEMBER_LABELS[r.spender]||'Unknown individual');
+    spenders.set(who,(spenders.get(who)||0)+amount);
+   }
+  }
   if(request!==dashRequest)return;
   $('dashIncome').textContent=sgd(income);$('dashExpense').textContent=sgd(expense);$('dashNet').textContent=sgd(income-expense);$('dashCount').textContent=String(all.length);
   window.dashboardCache={cats,incomeCats};renderDashBreakdown(window.dashboardCache);renderSpenderPie(spenders);
-  $('dashStatus').textContent='Showing '+start+' to '+new Date(new Date(next+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10)+' · '+all.length+' saved transactions.';
+  const viewLabel=spendingView==='everyday'?'Everyday only':spendingView==='travel'?'Travel only':'All spending';
+  $('dashStatus').textContent=viewLabel+' · Showing '+start+' to '+new Date(new Date(next+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10)+' · '+filtered.length+' matching saved transactions.';
  }catch(e){if(request===dashRequest)$('dashStatus').textContent='Dashboard could not load: '+e.message}
 }
 

@@ -9,7 +9,7 @@ const sw=fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8');
 
 // History must expose transaction identity and optimistic edit version data.
 test('history refresh includes edit identity and version',()=>{
-  assert.match(app,/const historyColumns=\['id','date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','spender','created_by','description','edit_version'\]/);
+  assert.match(app,/const historyColumns=\['id','date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','spender','created_by','description','edit_version','trip_id'\]/);
 });
 
 test('history Edit control opens the edit dialog',()=>{
@@ -36,8 +36,8 @@ test('index loads CSV protection before application code',()=>{
   assert.ok(index.indexOf('csv.js')<index.indexOf('app.js'));
 });
 
-test('service worker caches CSV protection and current v22 shell',()=>{
-  assert.match(sw,/ledger-shell-v22/);
+test('service worker caches CSV protection and current v23 shell',()=>{
+  assert.match(sw,/ledger-shell-v23/);
   assert.match(sw,/\.\/csv\.js/);
 });
 
@@ -56,4 +56,40 @@ test('history defaults to five and exposes expand control',()=>{
   assert.match(index,/id="historyExpand"/);
   assert.match(app,/rows\.slice\(0,5\)/);
   assert.match(app,/historyExpanded\?'Show 5 most recent':'Show all matching transactions'/);
+});
+
+test('Travel Mode UI and trip controls are present',()=>{
+  assert.match(index,/id="travel"/);
+  assert.match(index,/id="transactionTrip"/);
+  assert.match(index,/id="editTrip"/);
+  assert.match(app,/ledger_create_trip/);
+  assert.match(app,/ledger_edit_trip/);
+  assert.match(app,/ledger_archive_trip/);
+});
+
+test('Travel Mode defaults expenses and clears income trip attribution',()=>{
+  assert.match(app,/tripId=\$\(.*type.*===.expense/);
+  assert.match(app,/trip_id:tripId/);
+  assert.match(app,/p_trip_id:tripId/);
+  assert.match(app,/if\(\$\(.*type.*value==='income'\)/);
+});
+
+test('dashboard and history include trip attribution',()=>{
+  assert.match(app,/dashSpendingView/);
+  assert.match(app,/r\.trip_id==null/);
+  assert.match(app,/r\.trip_id!=null/);
+  assert.match(app,/trip_name/);
+  assert.match(app,/openTripDashboard/);
+});
+
+test('v23 editing supplies trip_id by name',()=>{
+  assert.match(app,/p_trip_id:tripId/);
+  assert.match(app,/p_expected_edit_version:Number\(editingTransaction\.edit_version\|\|0\)/);
+});
+
+test('v23 trigger function is not granted to app users',()=>{
+  const fs=require('node:fs');
+  const migration=fs.readFileSync(require('node:path').join(__dirname,'..','sql','v23_travel_mode.sql'),'utf8');
+  assert.match(migration,/REVOKE ALL ON FUNCTION public\.ledger_validate_transaction_trip\(\)[\s\S]*FROM PUBLIC, anon, authenticated/);
+  assert.match(migration,/CREATE TRIGGER ledger_validate_transaction_trip/);
 });

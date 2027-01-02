@@ -59,3 +59,9 @@ Security fix (sign-out): Sign out now always removes the saved login from this d
 V22 secure transaction editing: Editing is controlled by public.ledger_edit_transaction. Transactions gain edit_version and successful edits write public.transaction_edit_audit atomically. The RPC preserves created_by and household_id, validates categories, spenders and conversions, and rejects stale edit versions. No SQL migration files are tracked in this repository; SQL remains local and ignored. Cache key ledger-shell-v22.
 
 V22 UI update: The Sign out control is fixed in the sticky top header across authenticated pages. History transactions are ordered newest first, with only five displayed initially and an explicit expand/collapse control.
+
+V23 Travel Mode:
+Household-owned trips support expense-only trip attribution. Travel Mode is device-scoped to the Supabase project, user and household. Active trips default new expense currency/category/trip, while income transactions clear trip attribution. The Dashboard supports All, Everyday and Travel spending views. Trips have dedicated reports and CSV exports. Transaction editing uses a v23 12-argument ledger_edit_transaction RPC while retaining the v22 11-argument wrapper for backward compatibility.
+SQL migration: sql/v23_travel_mode.sql
+SQL rollback: sql/v23_rollback.sql
+SQL security tests: sql/v23_database_tests.sql
