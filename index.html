@@ -80,6 +80,8 @@ dialog.edit-dialog::backdrop{background:#0b1f19b8}
 <h2>Travel Mode</h2>
 <p id="travelStatus" role="status" class="muted"></p>
 <div id="activeTripBox"></div>
+<h3>Choose a trip</h3><div id="tripList"></div>
+<div id="archivedTripGroup" class="hidden"><h3>Archived trips</h3><div id="archivedTripList"></div></div>
 <h3>Create trip</h3>
 <label for="tripName">Trip name<input id="tripName" type="text" maxlength="100"></label>
 <label for="tripDestination">Destination<input id="tripDestination" type="text" maxlength="200"></label>
@@ -87,7 +89,6 @@ dialog.edit-dialog::backdrop{background:#0b1f19b8}
 <label for="tripEnd">End date<input id="tripEnd" type="date"></label>
 <label for="tripCurrency">Default currency<select id="tripCurrency"><option>SGD</option><option>USD</option><option>MYR</option><option>EUR</option><option>GBP</option><option>JPY</option><option>AUD</option><option>HKD</option><option>CNY</option><option>THB</option><option>IDR</option><option>INR</option><option>KRW</option><option>CHF</option><option>CAD</option><option>NZD</option></select></label>
 <button id="tripCreate" type="button">Create trip</button>
-<h3>Trips</h3><div id="tripList"></div>
 <div id="tripDashboard" class="hidden"></div>
 </section>
 <!-- History: search/filter controls, expandable recent records, CSV export. -->

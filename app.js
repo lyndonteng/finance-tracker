@@ -3,6 +3,8 @@
 // household context, category data, history records and exchange-rate state.
 const $=id=>document.getElementById(id);
 let db,user,household,categories=[],records=[],trips=[],activeTripId=null,authKey=null,recovery=false;
+let currentTripDashboardFilter=false;
+let dashboardFilterTripId=null;
 let rateDate=null,rateMode='automatic',fetchSequence=0;
 let editingTransaction=null,editRateDate=null,editRateMode='automatic',editFetchSequence=0;
 let transactionFormDirty=false;
@@ -181,6 +183,23 @@ function updateHeaderTravel(){
  button.classList.toggle('active',!!active);
  button.setAttribute('aria-pressed',String(!!active));
  button.title=active?'Deactivate Travel Mode':'Open Travel Mode';
+ updateDashboardTripFilter();
+}
+function updateDashboardTripFilter(){
+ const button=$('dashTripFilter');
+ if(!button)return;
+ const previousTripId=dashboardFilterTripId;
+ const active=trips.find(t=>t.id===activeTripId&&!t.archived_at);
+ if(!active)currentTripDashboardFilter=false;
+ dashboardFilterTripId=currentTripDashboardFilter?active.id:null;
+ button.disabled=!active;
+ button.textContent=currentTripDashboardFilter?'Current trip filter: On':'Current trip filter: Off';
+ button.setAttribute('aria-pressed',String(currentTripDashboardFilter));
+ button.title=active?'Show only expenses for '+active.name:'Activate a trip to filter the dashboard';
+ const incomeOption=$('dashView').querySelector('option[value="income"]');
+ incomeOption.disabled=currentTripDashboardFilter;
+ if(currentTripDashboardFilter&&$('dashView').value==='income')$('dashView').value='expense';
+ if(previousTripId!==dashboardFilterTripId)loadDashboard();
 }
 function updateTransactionTripSelection(){
  if(! $('transactionTrip'))return;
@@ -242,6 +261,9 @@ function populateHistoryTripFilter(){
 }
 function renderTrips(){
  $('tripList').replaceChildren();
+ $('archivedTripList').replaceChildren();
+ const archivedTrips=trips.filter(t=>t.archived_at);
+ $('archivedTripGroup').classList.toggle('hidden',archivedTrips.length===0);
  const active=trips.find(t=>t.id===activeTripId&&!t.archived_at);
  $('activeTripBox').replaceChildren();
  if(active){
@@ -252,7 +274,11 @@ function renderTrips(){
  }else{
   const p=document.createElement('p');p.className='muted';p.textContent='No trip active.';$('activeTripBox').append(p);
  }
+ if(!trips.some(t=>!t.archived_at)){
+  const p=document.createElement('p');p.className='muted';p.textContent='No active trips yet.';$('tripList').append(p);
+ }
  for(const trip of trips){
+  const list=trip.archived_at?$('archivedTripList'):$('tripList');
   const card=document.createElement('article');
   const title=document.createElement('strong');title.textContent=trip.name+(trip.archived_at?' · Archived':'');card.append(title);
   const detail=document.createElement('p');detail.textContent=(trip.destination||'No destination')+' · '+(trip.start_date||'No start')+' to '+(trip.end_date||'No end')+' · '+trip.default_currency;card.append(detail);
@@ -267,7 +293,7 @@ function renderTrips(){
   card.append(edit);
   const view=document.createElement('button');view.type='button';view.className='secondary';view.textContent='Open trip dashboard';view.onclick=()=>openTripDashboard(trip);card.append(view);
   if(!trip.archived_at){const archive=document.createElement('button');archive.type='button';archive.className='secondary';archive.textContent='Archive';archive.onclick=async()=>{if(!window.confirm('Archive this trip? Existing trip transactions and history will be preserved.'))return;const {error}=await db.rpc('ledger_archive_trip',{p_trip_id:trip.id});if(error){$('travelStatus').textContent=error.message;return}if(activeTripId===trip.id)clearActiveTrip();await loadTrips();updateHeaderTravel();$('travelStatus').textContent='Trip archived.'};card.append(archive)}
-  $('tripList').append(card);
+  list.append(card);
  }
 }
 async function openTripDashboard(trip){
@@ -316,7 +342,16 @@ $('tripCreate').onclick=async()=>{
  }catch(e){$('travelStatus').textContent='Could not save trip: '+e.message}
  finally{$('tripCreate').disabled=false}
 };
-$('openTravel').onclick=()=>{activateTab('travel');loadTrips()};
+const dashTripFilterButton=$('openTravel');
+dashTripFilterButton.id='dashTripFilter';
+dashTripFilterButton.textContent='Current trip filter: Off';
+dashTripFilterButton.setAttribute('aria-pressed','false');
+dashTripFilterButton.disabled=true;
+dashTripFilterButton.onclick=()=>{
+ if(!trips.find(t=>t.id===activeTripId&&!t.archived_at))return;
+ currentTripDashboardFilter=!currentTripDashboardFilter;
+ updateDashboardTripFilter();
+};
 
 // Transaction editing: rebuild category choices when type changes and preserve
 // the transaction's creator and household through the server-side RPC.
@@ -581,7 +616,11 @@ async function loadDashboard(){
   }
   let income=0,expense=0;const cats=new Map(),incomeCats=new Map(),spenders=new Map([['L',0],['F',0],['Joint',0]]);
   const spendingView=$('dashSpendingView')?.value||'all';
+  const activeTrip=trips.find(t=>t.id===activeTripId&&!t.archived_at);
+  const tripFilter=currentTripDashboardFilter?activeTrip:null;
+  if(currentTripDashboardFilter&&!tripFilter)updateDashboardTripFilter();
   const filtered=all.filter(r=>{
+   if(tripFilter)return r.type==='expense'&&r.trip_id===tripFilter.id;
    if(spendingView==='everyday')return r.trip_id==null;
    if(spendingView==='travel')return r.trip_id!=null;
    return true;
@@ -602,9 +641,9 @@ async function loadDashboard(){
    }
   }
   if(request!==dashRequest)return;
-  $('dashIncome').textContent=sgd(income);$('dashExpense').textContent=sgd(expense);$('dashNet').textContent=sgd(income-expense);$('dashCount').textContent=String(all.length);
+  $('dashIncome').textContent=sgd(income);$('dashExpense').textContent=sgd(expense);$('dashNet').textContent=sgd(income-expense);$('dashCount').textContent=String(filtered.length);
   window.dashboardCache={cats,incomeCats};renderDashBreakdown(window.dashboardCache);renderSpenderPie(spenders);
-  const viewLabel=spendingView==='everyday'?'Everyday only':spendingView==='travel'?'Travel only':'All spending';
+  const viewLabel=tripFilter?tripFilter.name+' expenses':spendingView==='everyday'?'Everyday only':spendingView==='travel'?'Travel only':'All spending';
   $('dashStatus').textContent=viewLabel+' · Showing '+start+' to '+new Date(new Date(next+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10)+' · '+filtered.length+' matching saved transactions.';
  }catch(e){if(request===dashRequest)$('dashStatus').textContent='Dashboard could not load: '+e.message}
 }

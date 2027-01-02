@@ -92,6 +92,13 @@ test('Travel Mode UI and trip controls are present',()=>{
   assert.match(app,/ledger_archive_trip/);
 });
 
+test('Travel Mode lists selectable trips before creation and separates archived trips',()=>{
+  assert.ok(index.indexOf('id="tripList"')<index.indexOf('id="tripName"'));
+  assert.match(index,/id="archivedTripGroup"[^>]*>[\s\S]*id="archivedTripList"/);
+  assert.match(app,/const list=trip\.archived_at\?\$\('archivedTripList'\):\$\('tripList'\)/);
+  assert.match(app,/if\(!trip\.archived_at\)\{\s*const activate=/);
+});
+
 test('Travel Mode defaults expenses and clears income trip attribution',()=>{
   assert.match(app,/tripId=\$\(.*type.*===.expense/);
   assert.match(app,/trip_id:tripId/);
@@ -107,6 +114,15 @@ test('dashboard and history include trip attribution',()=>{
   assert.match(app,/openTripDashboard/);
 });
 
+test('dashboard current-trip filter toggles in place and shows only active-trip expenses',()=>{
+  assert.match(app,/dashTripFilterButton\.id='dashTripFilter'/);
+  assert.match(app,/currentTripDashboardFilter=!currentTripDashboardFilter;\s*updateDashboardTripFilter\(\)/);
+  assert.match(app,/if\(tripFilter\)return r\.type==='expense'&&r\.trip_id===tripFilter\.id/);
+  assert.match(app,/button\.disabled=!active/);
+  assert.match(app,/Current trip filter: On/);
+  assert.match(app,/if\(previousTripId!==dashboardFilterTripId\)loadDashboard\(\)/);
+});
+
 test('v23 editing supplies trip_id by name',()=>{
   assert.match(app,/p_trip_id:tripId/);
   assert.match(app,/p_expected_edit_version:Number\(editingTransaction\.edit_version\|\|0\)/);
@@ -117,4 +133,11 @@ test('v23 trigger function is not granted to app users',()=>{
   const migration=fs.readFileSync(require('node:path').join(__dirname,'..','sql','v23_travel_mode.sql'),'utf8');
   assert.match(migration,/REVOKE ALL ON FUNCTION public\.ledger_validate_transaction_trip\(\)[\s\S]*FROM PUBLIC, anon, authenticated/);
   assert.match(migration,/CREATE TRIGGER ledger_validate_transaction_trip/);
+});
+
+test('v23 trip creation selects household UUID without min(uuid)',()=>{
+  const fs=require('node:fs');
+  const migration=fs.readFileSync(require('node:path').join(__dirname,'..','sql','v23_travel_mode.sql'),'utf8');
+  assert.match(migration,/SELECT count\(\*\),\s*\(array_agg\(hm\.household_id\)\)\[1\]/);
+  assert.doesNotMatch(migration,/min\(hm\.household_id\)/);
 });
