@@ -8,7 +8,7 @@ $('forgot').onclick=()=>{$('resetEmail').value=$('email').value;screen('request'
 $('sendReset').onclick=async()=>{try{const email=$('resetEmail').value.trim();if(!email)throw Error('Enter your email address.');const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;msg('If eligible, a reset email was requested. Check inbox and spam; avoid repeated requests.')}catch(e){msg('Reset request failed: '+e.message)}};
 $('setPassword').onclick=async()=>{try{const p=$('newPassword').value;if(p.length<12)throw Error('Use at least 12 characters.');if(p!==$('confirmPassword').value)throw Error('Passwords do not match.');const {data:{session}}=await db.auth.getSession();if(!session)throw Error('Recovery session missing or expired.');const {error}=await db.auth.updateUser({password:p});if(error)throw error;recovery=false;$('newPassword').value='';$('confirmPassword').value='';await db.auth.signOut();history.replaceState(null,'',location.pathname);screen('login');msg('Password updated. Sign in with your new password.')}catch(e){msg('Could not update password: '+e.message)}};
 async function ready(u){user=u;const {data:m,error:me}=await db.from('household_members').select('household_id').eq('user_id',u.id);if(me)throw me;if(m?.length!==1)throw Error('Expected exactly one household membership.');household=m[0].household_id;const {data:c,error:ce}=await db.from('categories').select('id,name,type').eq('household_id',household).order('name');if(ce)throw ce;categories=c||[];show('login',false);show('request',false);show('newpass',false);show('app',true);show('history',true);show('recurring',true);show('pending',true);show('tabs',true);show('dashboard',true);activateTab('dashboard');$('identity').textContent=u.email;renderCategories();await refresh();await loadRate();renderRecurringCategories();await loadRecurring();await loadPending();await loadDashboard();show('tabs',true);msg('Signed in. Choose a date, currency and amount.')}
-function renderCategories(){const c=categories.filter(x=>x.type===$('type').value);$('category').replaceChildren(...c.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.name;return o}))}$('type').onchange=renderCategories;
+function renderCategories(){const c=categories.filter(x=>x.type===$('type').value);const previous=$('category').value;$('category').replaceChildren(...c.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.name;return o}));if(c.some(x=>x.id===previous))$('category').value=previous;else if($('type').value==='expense'){const preferred=c.find(x=>x.name.trim().toLowerCase()==='2f.eating out');if(preferred)$('category').value=preferred.id}updatePreview()}$('type').onchange=renderCategories;
 const MEMBER_LABELS=Object.freeze({'26d55422-18c6-4d9e-8ab2-1ea5d0b9b864':'L','9aa9f45b-01ea-478e-ad1b-c0f1b5cf5da4':'F'});
 const money=n=>Number(n).toLocaleString('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2});
 function updatePreview(){
@@ -206,4 +206,23 @@ async function loadDashboard(){
  }catch(e){if(request===dashRequest)$('dashStatus').textContent='Dashboard could not load: '+e.message}
 }
 
-function renderDashBreakdown({cats,incomeCats}){const isIncome=$('dashView').value==='income';$('dashBreakTitle').textContent=isIncome?'Income by category':'Expenses by category';dashRows('dashCategories',[...(isIncome?incomeCats:cats)].sort((a,b)=>b[1]-a[1]));}
+function renderCategoryPie(map){
+ const host=$('dashCategories');host.replaceChildren();
+ const entries=[...map].filter(([,v])=>Number(v)>0).sort((a,b)=>b[1]-a[1]);
+ const total=entries.reduce((n,[,v])=>n+Number(v),0);
+ if(total<=0){const note=document.createElement('p');note.className='empty-note';note.textContent='No matching transactions for this period.';host.append(note);return}
+ const colors=['#16816d','#e7a34b','#6d85d4','#d5768c','#7eae65','#9774bd','#40a6b5','#ba8766','#8b8f99','#cebd58'];
+ const layout=document.createElement('div');layout.className='spender-pie-layout';
+ const pie=document.createElement('div');pie.className='spender-pie';pie.setAttribute('role','img');
+ pie.setAttribute('aria-label',entries.map(([name,v])=>name+': '+sgd(v)+' ('+(v/total*100).toFixed(1)+'%)').join('; '));
+ const stops=[];let cursor=0;
+ entries.forEach(([name,value],i)=>{const end=cursor+Number(value)/total*100;stops.push(colors[i%colors.length]+' '+cursor.toFixed(6)+'% '+end.toFixed(6)+'%');cursor=end});
+ pie.style.background='conic-gradient('+stops.join(',')+')';
+ const centre=document.createElement('div');centre.className='spender-pie-centre';
+ const small=document.createElement('small');small.textContent=$('dashView').value==='income'?'Total income':'Total expenses';
+ const strong=document.createElement('strong');strong.textContent=sgd(total);centre.append(small,strong);pie.append(centre);
+ const legend=document.createElement('div');legend.className='spender-pie-legend';
+ entries.forEach(([name,value],i)=>{const row=document.createElement('div');row.className='spender-legend-row';const swatch=document.createElement('span');swatch.className='spender-swatch';swatch.style.backgroundColor=colors[i%colors.length];const label=document.createElement('span');label.textContent=name;const amount=document.createElement('strong');amount.textContent=sgd(value)+' · '+(value/total*100).toFixed(1)+'%';row.append(swatch,label,amount);legend.append(row)});
+ layout.append(pie,legend);host.append(layout);
+}
+function renderDashBreakdown({cats,incomeCats}){const isIncome=$('dashView').value==='income';$('dashBreakTitle').textContent=isIncome?'Income by category':'Expenses by category';renderCategoryPie(isIncome?incomeCats:cats);}
