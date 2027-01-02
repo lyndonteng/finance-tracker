@@ -40,7 +40,7 @@ async function loadRate(){
 }
 $('currency').onchange=loadRate;$('date').onchange=loadRate;$('amount').oninput=updatePreview;
 $('rate').oninput=()=>{fetchSequence++;const r=Number($('rate').value);if(!$('rate').value||!Number.isFinite(r)||r<=0){rateDate=null;$('fxStatus').textContent='Enter a positive exchange rate.'}else if($('date').value&&$('date').value<=today()){rateDate=$('date').value;rateMode='manual';$('fxStatus').textContent='Manual rate entered. Check the original amount and SGD preview.'}updatePreview()};
-$('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const joint=$('spender').value==='joint';const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:user.id,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();await loadDashboard();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
+$('save').onclick=async()=>{try{const amount=Number($('amount').value),rate=Number($('rate').value),date=$('date').value,currency=$('currency').value;if(!(amount>0&&rate>0)||!rateDate||!date||date>today()||!$('category').value)throw Error('Enter a valid amount, rate, date and category.');const amountSGD=Math.round((amount*rate+Number.EPSILON)*100)/100;if(!Number.isFinite(amountSGD)||amountSGD<=0)throw Error('Converted amount must be positive.');$('save').disabled=true;const selectedSpender=$('spender').value;const joint=selectedSpender==='joint';if(!joint&&!Object.hasOwn(MEMBER_LABELS,selectedSpender))throw Error('Select L, F or Joint.');const {error}=await db.from('transactions').insert({household_id:household,date,type:$('type').value,amount,category_id:$('category').value,description:$('description').value||null,created_by:user.id,spender:joint?null:selectedSpender,spender_type:joint?'joint':'individual',currency,exchange_rate:rate,amount_sgd:amountSGD,rate_date:rateDate});if(error)throw error;$('amount').value='';$('description').value='';updatePreview();await refresh();await loadDashboard();msg('Saved '+currency+' '+money(amount)+' as SGD '+money(amountSGD)+'. '+(rateMode==='manual'?'Manual':'Reference')+' rate stored with transaction.')}catch(e){msg('Save failed: '+e.message)}finally{updatePreview()}};
 async function refresh(){const {data,error}=await db.from('transactions').select('date,type,amount,currency,amount_sgd,exchange_rate,rate_date,category_id,spender_type,description').eq('household_id',household).order('date',{ascending:false}).limit(100);if(error)throw error;records=data||[];$('items').replaceChildren(...records.map(r=>{const a=document.createElement('article');a.textContent=`${r.date} · ${r.type} · ${categories.find(c=>c.id===r.category_id)?.name||'Other'} · ${r.spender_type} · ${r.currency} ${money(r.amount)} (SGD ${money(r.amount_sgd)})`;return a}))}
 $('export').onclick=()=>{const cols=['date','type','amount','currency','exchange_rate','rate_date','amount_sgd','category_id','spender_type','description'];const csv=[cols.join(','),...records.map(r=>cols.map(k=>'"'+String(r[k]??'').replaceAll('"','""')+'"').join(','))].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='household-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $('signout').onclick=async()=>{await db.auth.signOut();show('app',false);show('history',false);show('recurring',false);show('pending',false);show('tabs',false);show('dashboard',false);screen('login');msg('Signed out.')};if($('url').value&&$('key').value)$('connect').click();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
@@ -157,6 +157,26 @@ $('dashView').onchange=()=>{if(window.dashboardCache)renderDashBreakdown(window.
 $('dashReload').onclick=loadDashboard;
 const sgd=n=>'S$'+money(n);
 function dashRows(target,entries){const box=$(target);box.replaceChildren();if(!entries.length){const empty=document.createElement('p');empty.className='empty-note';empty.textContent='No matching transactions for this period.';box.append(empty);return}const maximum=Math.max(...entries.map(x=>x[1]),0);for(const [name,value] of entries){const row=document.createElement('div');row.className='breakdown-row';const label=document.createElement('div');label.className='breakdown-label';const left=document.createElement('span');left.textContent=name;const right=document.createElement('span');right.textContent=sgd(value);label.append(left,right);const track=document.createElement('div');track.className='bar-track';const bar=document.createElement('div');bar.className='bar-fill';bar.style.width=(maximum?Math.min(100,value/maximum*100):0)+'%';track.append(bar);row.append(label,track);box.append(row)}}
+  function renderSpenderPie(spenders){
+   const host=$('dashSpenders');host.replaceChildren();
+   const items=[['L',Number(spenders.get('L')||0),'#16816d'],['F',Number(spenders.get('F')||0),'#e6a34a'],['Joint',Number(spenders.get('Joint')||0),'#6a83ce']];
+   const unknown=Number(spenders.get('Unknown individual')||0);
+   if(unknown>0)items.push(['Unknown individual',unknown,'#8b8f99']);
+   const total=items.reduce((sum,item)=>sum+item[1],0);
+   if(total<=0){const note=document.createElement('p');note.className='empty-note';note.textContent='No expenses for this period.';host.append(note);return}
+   const layout=document.createElement('div');layout.className='spender-pie-layout';
+   const pie=document.createElement('div');pie.className='spender-pie';pie.setAttribute('role','img');
+   pie.setAttribute('aria-label',items.map(([label,amount])=>label+': '+sgd(amount)+' ('+(amount/total*100).toFixed(1)+'%)').join('; '));
+   let cursor=0;const segments=[];
+   for(const [label,amount,color] of items){if(amount<=0)continue;const end=cursor+amount/total*100;segments.push(color+' '+cursor.toFixed(5)+'% '+end.toFixed(5)+'%');cursor=end}
+   pie.style.background='conic-gradient('+segments.join(',')+')';
+   const centre=document.createElement('div');centre.className='spender-pie-centre';
+   const caption=document.createElement('small');caption.textContent='Total expenses';
+   const figure=document.createElement('strong');figure.textContent=sgd(total);centre.append(caption,figure);pie.append(centre);
+   const legend=document.createElement('div');legend.className='spender-pie-legend';
+   for(const [label,amount,color] of items){const row=document.createElement('div');row.className='spender-legend-row';const swatch=document.createElement('span');swatch.className='spender-swatch';swatch.style.backgroundColor=color;const name=document.createElement('span');name.textContent=label;const value=document.createElement('strong');value.textContent=sgd(amount)+' · '+(amount/total*100).toFixed(1)+'%';row.append(swatch,name,value);legend.append(row)}
+   layout.append(pie,legend);host.append(layout);
+  }
 let dashRequest=0;
 async function loadDashboard(){
  if(!db||!household)return;
@@ -171,16 +191,16 @@ async function loadDashboard(){
  try{
   const all=[];let offset=0;
   while(true){
-   const {data,error}=await db.from('transactions').select('id,date,type,amount_sgd,category_id,spender_type').eq('household_id',household).gte('date',start).lt('date',next).order('id',{ascending:true}).range(offset,offset+499);
+   const {data,error}=await db.from('transactions').select('id,date,type,amount_sgd,category_id,spender_type,spender').eq('household_id',household).gte('date',start).lt('date',next).order('id',{ascending:true}).range(offset,offset+499);
    if(error)throw error;if(request!==dashRequest)return;
    const rows=data||[];all.push(...rows);if(rows.length<500)break;offset+=500;
    if(offset>=10000)throw Error('Too many transactions for the browser dashboard. Use a server-side aggregate for larger datasets.');
   }
-  let income=0,expense=0;const cats=new Map(),incomeCats=new Map(),spenders=new Map();
-  for(const r of all){const amount=Number(r.amount_sgd);if(!Number.isFinite(amount)||amount<0)throw Error('A transaction has an invalid SGD amount.');if(r.type==='income'){income+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';incomeCats.set(name,(incomeCats.get(name)||0)+amount)}else if(r.type==='expense'){expense+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';cats.set(name,(cats.get(name)||0)+amount);const who=r.spender_type==='joint'?'Joint':'Individual';spenders.set(who,(spenders.get(who)||0)+amount)}}
+  let income=0,expense=0;const cats=new Map(),incomeCats=new Map(),spenders=new Map([['L',0],['F',0],['Joint',0]]);
+  for(const r of all){const amount=Number(r.amount_sgd);if(!Number.isFinite(amount)||amount<0)throw Error('A transaction has an invalid SGD amount.');if(r.type==='income'){income+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';incomeCats.set(name,(incomeCats.get(name)||0)+amount)}else if(r.type==='expense'){expense+=amount;const name=categories.find(c=>c.id===r.category_id)?.name||'Uncategorised';cats.set(name,(cats.get(name)||0)+amount);const who=r.spender_type==='joint'?'Joint':(MEMBER_LABELS[r.spender]||'Unknown individual');spenders.set(who,(spenders.get(who)||0)+amount)}}
   if(request!==dashRequest)return;
   $('dashIncome').textContent=sgd(income);$('dashExpense').textContent=sgd(expense);$('dashNet').textContent=sgd(income-expense);$('dashCount').textContent=String(all.length);
-  window.dashboardCache={cats,incomeCats};renderDashBreakdown(window.dashboardCache);dashRows('dashSpenders',[...spenders].sort((a,b)=>b[1]-a[1]));
+  window.dashboardCache={cats,incomeCats};renderDashBreakdown(window.dashboardCache);renderSpenderPie(spenders);
   $('dashStatus').textContent='Showing '+start+' to '+new Date(new Date(next+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10)+' · '+all.length+' saved transactions.';
  }catch(e){if(request===dashRequest)$('dashStatus').textContent='Dashboard could not load: '+e.message}
 }
