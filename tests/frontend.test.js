@@ -33,6 +33,12 @@ test('calculator handles precedence, parentheses and invalid arithmetic safely',
   assert.throws(()=>calculateExpression('1 + alert(1)'),/valid arithmetic expression|syntax/);
 });
 
+test('calculator dialog and utility keys have dark-mode colors',()=>{
+  assert.match(index,/dialog#amountCalculator\{background:#1c302a;color:#e7f6ef/);
+  assert.match(index,/dialog#amountCalculator \.calculator-result\{background:#263f36/);
+  assert.match(index,/dialog#amountCalculator \.calculator-grid button\[data-calculator-action="clear"\]/);
+});
+
 test('Travel header toggle opens or deactivates Travel Mode',()=>{
   assert.match(index,/id="headerTravel"/);
   assert.match(app,/\$\(.*headerTravel.*onclick/);

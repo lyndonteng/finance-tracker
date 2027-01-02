@@ -72,9 +72,15 @@ dialog.edit-dialog::backdrop{background:#0b1f19b8}
 .edit-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
 .edit-actions button{margin:0}
 #editStatus,#editFxStatus{white-space:pre-wrap}
-dialog#amountCalculator{width:min(440px,calc(100% - 24px))}
+dialog#amountCalculator{width:min(440px,calc(100% - 24px));background:#fff;color:#173b36}
 .calculator-result{box-sizing:border-box;padding:12px;text-align:right;font-size:1.35rem;font-variant-numeric:tabular-nums;background:#f0f5f2;border:1px solid #e0ebe5;border-radius:9px}
-@media(prefers-color-scheme:dark){.calculator-result{background:#193229;border-color:#517263;color:#f2faf6}}
+@media(prefers-color-scheme:dark){
+ dialog#amountCalculator{background:#1c302a;color:#e7f6ef;border:1px solid #335348}
+ dialog#amountCalculator::backdrop{background:#050e0bb8}
+ dialog#amountCalculator input{background:#193229;color:#e7f6ef;border-color:#517263}
+ dialog#amountCalculator .calculator-result{background:#263f36;border-color:#4a6d5e;color:#f2faf6}
+ dialog#amountCalculator .calculator-grid button[data-calculator-action="clear"],dialog#amountCalculator .calculator-grid button[data-calculator-action="backspace"]{background:#27483d;color:#e2f5eb;border:1px solid #365e50}
+}
 @media(min-width:760px){
  main{max-width:1040px}
  button{width:auto;min-width:110px;padding-inline:16px;white-space:normal}
