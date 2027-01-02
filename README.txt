@@ -40,17 +40,20 @@ V19: Replaced spender breakdown bars with a responsive doughnut-style pie chart 
 V19-fix1: Fixed missing MEMBER_LABELS declaration in app.js, which caused "Dashboard could not load: MEMBER_LABELS is not defined". Service worker cache key ledger-shell-v19-fix1. Replace app.js and sw.js together; retain the v19 index.html and existing manifest.webmanifest. Refresh/reopen after GitHub Pages deployment.
 Deployment note: Do not commit project-specific Supabase URL or publishable key to GitHub; the app continues to request/cache them in the browser. Never expose service_role or secret keys. Verify live dashboard and recurring confirmation with test data after deployment.
 
-V22 secure transaction editing:
-Applies transaction editing through public.ledger_edit_transaction only. Transactions gain edit_version and successful edits write public.transaction_edit_audit atomically. The RPC requires household membership, preserves created_by and household_id, validates categories, spenders and conversions, and rejects stale edit versions.
+V20: Expense entry category defaults to the existing exact category name 2F.Eating Out when switching to Expense or initially loading expense categories. Preserves a valid current selection when re-rendering. Dashboard expense-by-category bars replaced with a responsive pie/doughnut chart; the Income breakdown also uses the same chart. Existing L/F/Joint spender chart retained. New Household Ledger icon assets: icon-192.png, icon-512.png, apple-touch-icon.png, and manifest.webmanifest. The site head references the icons. Service worker cache ledger-shell-v20. Deploy index.html, app.js, sw.js, manifest.webmanifest and all three PNG icons to GitHub Pages root. No SQL migration. Generated icon visual: Visual in this file was generated with Microsoft Copilot.
 
-Function change log:
-- V22 public.ledger_edit_transaction: new SECURITY DEFINER RPC for atomic, audited household transaction edits.
-- public.transaction_edit_audit: new read-only authenticated audit history table.
+V21 (first usability batch): Transaction history search, L/F/Joint filtering, inclusive date-range filters, and CSV export of all matching transactions. Loads all records in pages of 500 (100,000-record safety cap), shows first 200 matches on screen for performance. CSV includes spender UUID and creator UUID. No SQL migration. The full history is retrieved on History tab opening; the dashboard remains separately paginated. Editing/deleting require a separately reviewed audited RPC and are NOT enabled yet. Better offline operation and due-payment notifications remain planned. Service worker cache ledger-shell-v21. Deploy app.js, index.html, sw.js.
 
-SQL migration: sql/v22_edit_transaction.sql
-SQL rollback: sql/v22_rollback.sql
-Database tests: sql/v22_database_tests.sql
-Audit documentation: docs/v22_transaction_editing.md
-Security checklist: docs/v22_security_checklist.md
+V21.1 mobile spacing fix: reduced header padding, title/subtitle margins, main top padding and section top margin on screens narrower than 620px. Desktop layout unchanged. Cache key ledger-shell-v21-compact1. Deploy index.html and sw.js; no SQL changes.
 
-Rollback intentionally preserves transaction_edit_audit and edit_version. It removes the editing RPC and audit remain read-only history; it does not delete financial or audit records.
+Security fix v21.2 (CSV formula injection): CSV export now applies csvSafeCell to every field, including descriptions. Formula-like values (including leading whitespace/control characters and full-width markers) receive a leading tab within the quoted CSV cell, and embedded double quotes are doubled. This is a spreadsheet-oriented mitigation; the tab becomes part of the exported value and no CSV mitigation is universal across all spreadsheet applications. Test in the intended spreadsheet before trusting exports. No SQL change. Cache key ledger-shell-v21-compact2-csv. Deploy app.js and sw.js.
+
+Widget baseline + compact mobile header: restored v21.1 compact CSS to partner-updated index.html. Preserved URL hash widget navigation in app.js. Updated cache key to ledger-shell-v21-widget-compact1. Deploy index.html, app.js, sw.js; existing manifest/icons unchanged.
+
+Header root-cause fix: both bottom-navigation padding selectors now target body > main:last-of-type, not nested header main. This prevents the 125px bottom padding from expanding the green header. Partner widget deep links remain unchanged. Cache key ledger-shell-v21-widget-headerfix2. Deploy index.html and sw.js.
+
+Recurring description enhancement: creation form now includes optional Description (up to 500 characters), saved to recurring_transactions.description. Existing Edit schedule form already supports p_description through ledger_manage_recurring and now has the same limit/label. Saved schedule cards display description. The existing backend disallows edits while pending occurrences exist; review them before editing. No SQL migration required because the description column and RPC parameter already exist. Cache ledger-shell-v21-widget-recdesc1. Deploy index.html, app.js, sw.js.
+
+Security fix (sign-out): Sign out now always removes the saved login from this device, even when Supabase cannot be reached or takes over 5 seconds, and reloads the page so no household data stays in it. If the server could not be reached, the sign-in screen says other devices may still be signed in. No SQL change. Cache key ledger-shell-v21-signout1. Deploy app.js and sw.js.
+
+V22 secure transaction editing: Editing is controlled by public.ledger_edit_transaction. Transactions gain edit_version and successful edits write public.transaction_edit_audit atomically. The RPC preserves created_by and household_id, validates categories, spenders and conversions, and rejects stale edit versions. No SQL migration files are tracked in this repository; SQL remains local and ignored. Cache key ledger-shell-v22.
